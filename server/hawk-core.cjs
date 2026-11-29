@@ -23,10 +23,10 @@ function validateOrder(body,catalog = products) {
   if (!Array.isArray(body.items) || body.items.length < 1 || body.items.length > catalog.length) throw new HttpError(400,'Add at least one design to your inventory.');
   const seen = new Set(); let quantity = 0;
   const items = body.items.map(item => {
-    if (!item || !catalog.some(p => p.id === item.id) || seen.has(item.id) || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 20) throw new HttpError(400,'Check your items and quantities.');
+    if (!item || !catalog.some(p => p.id === item.id) || seen.has(item.id) || !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 15) throw new HttpError(400,'Check your items and quantities.');
     seen.add(item.id); quantity += item.quantity; return { id: item.id,quantity: item.quantity };
   });
-  if (quantity > 20) throw new HttpError(400,'Your inventory can contain at most 20 items.');
+  if (quantity > 15) throw new HttpError(400,'Your inventory can contain at most 15 items.');
   return { p_id: body.id,p_items: items,p_terms: TERMS };
 }
 async function authenticate(req) {

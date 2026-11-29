@@ -1,5 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
+const { LIMIT,weekKey,availability } = require('./hawk-capacity.cjs');
+const { HttpError } = require('./hawk-core.cjs');
 // Private Blob storage is read only by this server; public responses omit owner keys.
 function createStore(blob) {
   async function read(path) {
@@ -25,6 +27,29 @@ function createStore(blob) {
     return { average: ratings.length ? Math.round(ratings.reduce((sum,c) => sum+c.rating,0)/ratings.length*10)/10 : null,count: ratings.length };
   }
   return {
+    async availability(now = new Date()) {
+      const week = weekKey(now);
+      return availability(week,(await read('hawk/private/weeks/'+week+'.json')).value || []);
+    },
+    async reserveOrder(userId,order,now = new Date()) {
+      const week = weekKey(now), owner = ownerKey(userId);
+      if (order.week && order.week !== week) throw new HttpError(409,'A new week has started. Refresh the spots counter and submit again.');
+      const quantity = order.p_items.reduce((n,item) => n+item.quantity,0);
+      const fingerprint = JSON.stringify([...order.p_items].sort((a,b) => a.id.localeCompare(b.id)));
+      const saved = await mutate('hawk/private/weeks/'+week+'.json',current => {
+        const orders = current || [];
+        const prior = orders.find(item => item.owner === owner && item.id === order.p_id);
+        if (prior) {
+          if (prior.fingerprint !== fingerprint) throw new HttpError(409,'This order reference was already used. Refresh and try again.');
+          return orders;
+        }
+        const slots = availability(week,orders);
+        if (quantity > slots.remaining) throw new HttpError(409,slots.remaining === 0 ? 'This week is full. New spots open Monday at midnight, Toronto time.' : 'Only '+slots.remaining+' spots remain this week. Remove some items and try again.');
+        if (quantity < 1 || quantity > LIMIT) throw new HttpError(400,'Choose between 1 and 15 items.');
+        return [...orders,{id:order.p_id,owner,items:order.p_items,fingerprint,created_at:now.toISOString()}];
+      });
+      return availability(week,saved);
+    },
     async products() { return [...require('../website 1/catalog.js'),...((await read('hawk/catalog/items.json')).value || [])]; },
     async addProduct(input) {
       const item = { id: 'print-' + crypto.randomUUID(),name: input.name,price: input.price,description: input.description };

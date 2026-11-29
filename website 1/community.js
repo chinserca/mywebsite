@@ -32,7 +32,7 @@ window.HawkCatalogReady = (async function () {
       headers.Authorization = 'Bearer ' + data.session.access_token;
     }
     const response = await fetch('/api/hawk?action=' + encodeURIComponent(action), {
-      method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body)
+      cache: 'no-store', method: body === undefined ? 'GET' : 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body)
     });
     let data;
     try { data = await response.json(); } catch { throw new Error('This feature couldn’t load. Please tell your organizer and try again later.'); }
@@ -43,11 +43,30 @@ window.HawkCatalogReady = (async function () {
     const el = document.createElement(tag); if (text !== undefined) el.textContent = text;
     if (className) el.className = className; return el;
   }
-  window.Hawk = { products, money, readCart, writeCart, api, node, get user() { return currentUser; } };
+  let capacity = null;
+  const counter = node('aside',undefined,'weekly-spots');
+  counter.setAttribute('aria-label','Weekly order spots');
+  const count = node('strong','Checking this week’s spots…');
+  const reset = node('span','1 item = 1 spot · Resets Monday, midnight Toronto time');
+  counter.append(count,reset); document.querySelector('header.nav').after(counter);
+  function setCapacity(value) {
+    capacity = value;
+    count.textContent = value ? (value.remaining ? value.remaining+' of '+value.limit+' spots left this week' : 'This week is full · 0 of '+value.limit+' spots left') : 'Spots couldn’t load. Please refresh before ordering.';
+    counter.classList.toggle('is-full',value?.remaining === 0);
+    window.dispatchEvent(new Event('hawk:capacity'));
+  }
+  async function refreshCapacity() {
+    try { const value = await api('availability'); setCapacity(value); return value; }
+    catch (error) { setCapacity(null); throw error; }
+  }
+  window.Hawk = { products, money, readCart, writeCart, api, node, refreshCapacity, setCapacity, get capacity() { return capacity; }, get user() { return currentUser; } };
   window.addEventListener('hawk:auth', event => { currentUser = event.detail; updateCount(); });
   window.addEventListener('storage', () => { updateCount(); window.dispatchEvent(new Event('hawk:cart')); });
   window.HawkAuth.ready.then(() => { currentUser = window.HawkAuth.user; updateCount(); });
 
+  await refreshCapacity().catch(() => {});
+  setInterval(() => { if (!document.hidden) refreshCapacity().catch(() => {}); },60000);
+  window.addEventListener('focus',() => refreshCapacity().catch(() => {}));
   try {
     const catalog = await api('products');
     products.splice(0,products.length,...catalog);
@@ -72,8 +91,10 @@ window.HawkCatalogReady = (async function () {
       add.disabled = true;
       try {
         await window.HawkAuth.requireUser(); currentUser = window.HawkAuth.user;
+        const spots = await refreshCapacity();
+        if (!spots.remaining) throw new Error('This week is full. New spots open Monday.');
         const cart = readCart();
-        if (cart.reduce((a,x) => a+x.quantity,0) >= 20) throw new Error('Your inventory can hold up to 20 items at a time.');
+        if (cart.reduce((a,x) => a+x.quantity,0) >= 15) throw new Error('Your inventory can hold up to 15 items at a time.');
         const item = cart.find(x => x.id === product.id);
         if (item) item.quantity++; else cart.push({ id: product.id, quantity: 1 });
         writeCart(cart); status.textContent = 'Added! Open your inventory to review it.';

@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const core = require('../server/hawk-core.cjs');
 const { createStore } = require('../server/hawk-store.cjs');
 const { createHandler } = require('../server/hawk-handler.cjs');
+const { weekKey } = require('../server/hawk-capacity.cjs');
 function memoryBlob() {
   const rows = new Map(); let version=0;
   return {
@@ -90,4 +91,54 @@ test('adding products requires a valid server admin session', async () => {
   const res={setHeader(){},status(s){status=s;return this;},json(data){assert.match(data.error,/admin/);}};
   await handler({method:'POST',url:'/?action=add-product',headers:{host:'site.test',origin:'https://site.test'},body:{name:'Unauthorized',price:100,description:'Not allowed'}},res);
   assert.equal(status,403);
+});
+test('weekly spots count quantities across buyers, reject overflow, and retry without double counting', async () => {
+  const store=createStore(memoryBlob()), now=new Date('2026-11-29T17:00:00Z');
+  const input=order(), validated=core.validateOrder(input);
+  assert.equal((await store.reserveOrder(user.id,validated,now)).remaining,13);
+  assert.equal((await store.reserveOrder(user.id,validated,now)).remaining,13);
+  await assert.rejects(store.reserveOrder(user.id,{...validated,p_items:[{id:'castle',quantity:1}]},now),/already used/);
+  const mixed=core.validateOrder({...order(),items:[{id:'castle',quantity:10},{id:'spiral-big',quantity:3}]});
+  assert.equal((await store.reserveOrder('student-b',mixed,now)).remaining,0);
+  await assert.rejects(store.reserveOrder('student-c',core.validateOrder({...order(),items:[{id:'castle',quantity:1}]}),now),/full/);
+  assert.equal((await store.availability(now)).used,15);
+  assert.equal((await store.reserveOrder(user.id,validated,now)).remaining,0);
+});
+test('simultaneous orders cannot oversell the final spots', async () => {
+  const store=createStore(memoryBlob()),now=new Date('2026-11-29T17:00:00Z');
+  await store.reserveOrder('first',core.validateOrder({...order(),items:[{id:'castle',quantity:14}]}),now);
+  const results=await Promise.allSettled(['a','b'].map(id=>store.reserveOrder(id,core.validateOrder({...order(),items:[{id:'castle',quantity:1}]}),now)));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+  assert.equal(results.filter(r=>r.status==='rejected' && r.reason.status===409).length,1);
+  assert.equal((await store.availability(now)).remaining,0);
+});
+test('weekly reset is Monday midnight Toronto time, including daylight saving changes', async () => {
+  for(const [before,after,key] of [
+    ['2026-11-30T04:59:59Z','2026-11-30T05:00:00Z','2026-11-30'],
+    ['2026-03-09T03:59:59Z','2026-03-09T04:00:00Z','2026-03-09'],
+    ['2026-11-02T04:59:59Z','2026-11-02T05:00:00Z','2026-11-02'],
+    ['2027-01-04T04:59:59Z','2027-01-04T05:00:00Z','2027-01-04']
+  ]) {
+    const store=createStore(memoryBlob());
+    await store.reserveOrder(user.id,core.validateOrder(order()),new Date(before));
+    assert.equal((await store.availability(new Date(before))).remaining,13);
+    assert.equal((await store.availability(new Date(after))).remaining,15);
+    assert.equal(weekKey(new Date(after)),key);
+    await assert.rejects(store.reserveOrder(user.id,{...core.validateOrder(order()),week:weekKey(new Date(before))},new Date(after)),/new week/);
+  }
+});
+test('API reserves authenticated orders and exposes only aggregate capacity', async () => {
+  const original=global.fetch, store=createStore(memoryBlob()),handler=createHandler({store});
+  global.fetch=async()=>new Response(JSON.stringify({...user,email_confirmed_at:'2026-01-01'}));
+  async function run(method,action,body){let status,data;await handler({method,url:'/?action='+action,headers:{host:'site.test',origin:'https://site.test',authorization:'Bearer test-token'},body},{setHeader(){},status(s){status=s;return this;},json(value){data=value;}});return {status,data};}
+  try {
+    const input=order();
+    const first=await run('POST','prepare-order',input); assert.equal(first.status,200); assert.equal(first.data.capacity.remaining,13);
+    assert.equal((await run('POST','prepare-order',input)).data.capacity.remaining,13);
+    const result=await run('GET','availability'); assert.equal(result.status,200);
+    assert.deepEqual(Object.keys(result.data).sort(),['week','limit','used','remaining','timeZone'].sort());
+    assert.equal(result.data.remaining,13);
+    const bad=await run('POST','prepare-order',{...order(),accepted:false}); assert.equal(bad.status,400);
+    assert.equal((await store.availability()).remaining,13);
+  } finally {global.fetch=original;}
 });
