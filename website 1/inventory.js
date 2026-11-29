@@ -42,7 +42,7 @@
   $('editProfile').addEventListener('click', async () => { try { await window.HawkAuth.requireUser(); window.HawkAuth.open('profile',$('editProfile')); } catch (error) { message(error.message); } });
   $('inventoryForm').addEventListener('submit', async event => {
     event.preventDefault(); if (busy || !event.currentTarget.reportValidity()) return;
-    busy = true; render(); message('Sending your inventory…');
+    busy = true; render(); message('Preparing your order email…');
     try {
       const user = await window.HawkAuth.requireUser();
       const items = window.Hawk.readCart(); if (!items.length) throw new Error('Add a print to your inventory first.');
