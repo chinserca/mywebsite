@@ -3,7 +3,7 @@ const crypto = require('node:crypto');
 const products = require('../website 1/catalog.js');
 const SUPABASE_URL = 'https://hvlsmytdbxoczikpipli.supabase.co';
 const PUBLIC_KEY = 'sb_publishable_pFWihcQNl1GvVCq2P32LIw_5NYHylQH';
-const TERMS = '2026-11-01';
+const TERMS = '2026-11-29';
 const ADMIN_EMAIL = 'leocoobie@gmail.com';
 const topics = new Set(['ideas', ...products.map(p => p.id)]);
 class HttpError extends Error { constructor(status,message) { super(message); this.status = status; } }
@@ -85,7 +85,7 @@ function prepareEmail(user,input,catalog = products) {
   const lines = order.p_items.map(item => { const p = catalog.find(p => p.id === item.id); return { ...p,quantity: item.quantity }; });
   const money = cents => '$' + (cents/100).toFixed(2);
   const total = lines.reduce((sum,p) => sum+p.price*p.quantity,0);
-  const body = ['HawkTech3D inventory request','Reference: ' + input.id,'','Student name: ' + student.name,'Gmail: ' + student.email,'Grade: ' + student.grade,'Class: ' + student.class_name,'','Items:',...lines.map(p => p.quantity + ' × ' + p.name + ' — base cost ' + money(p.price) + ' each; ' + money(p.price*p.quantity) + ' total'),'','Total base cost: ' + money(total),'Final student price and availability to be confirmed by the fundraiser organizer. Payment is in person.','','Terms accepted: ' + TERMS,'If I buy an item and change my mind, I must still pay 50% of its original confirmed purchase price, and I will not receive the item.','','Please confirm my order details.'].join('\n');
+  const body = ['HawkTech3D inventory request','Reference: ' + input.id,'','Student name: ' + student.name,'Gmail: ' + student.email,'Grade: ' + student.grade,'Class: ' + student.class_name,'','Items:',...lines.map(p => p.quantity + ' × ' + p.name + ' — ' + money(p.price) + ' each; ' + money(p.price*p.quantity) + ' total'),'','Total: ' + money(total),'Please confirm availability and arrange payment and pickup off school grounds, outside school hours.','','Terms accepted: ' + TERMS,'If I cancel after buying because I changed my mind, I must pay 25% of the item price and will not receive the item.','','No trading at school or during school hours.'].join('\n');
   return { to: ADMIN_EMAIL,subject: 'HawkTech3D inventory — ' + student.name.replace(/[\r\n]/g,' ') + ' — Grade ' + student.grade,body,reference: input.id };
 }
 module.exports = { products,TERMS,ADMIN_EMAIL,HttpError,validTopic,validateReview,validateOrder,authenticate,sameOrigin,adminSession,adminLogin,profile,prepareEmail };

@@ -22,7 +22,7 @@
       const product = products.find(p => p.id === item.id); if (!product) continue;
       total += product.price * item.quantity;
       const row = node('article',undefined,'inventory-row');
-      const description = node('div'); description.append(node('h3',product.name),node('p',money(product.price) + ' base cost each'));
+      const description = node('div'); description.append(node('h3',product.name),node('p',money(product.price) + ' each'));
       const quantity = node('input'); quantity.type = 'number'; quantity.min = '1'; quantity.max = '20'; quantity.step = '1'; quantity.value = item.quantity;
       quantity.setAttribute('aria-label','Quantity for ' + product.name); quantity.disabled = busy;
       quantity.addEventListener('change', () => {
@@ -36,7 +36,7 @@
       remove.addEventListener('click', () => { try { window.Hawk.writeCart(window.Hawk.readCart().filter(x => x.id !== item.id)); message('Item removed.'); } catch { message('Your browser couldn’t save that change.'); } });
       row.append(description,quantity,node('strong',money(product.price*item.quantity)),remove); list.append(row);
     }
-    $('inventoryTotal').textContent = 'Total base cost: ' + money(total);
+    $('inventoryTotal').textContent = 'Total: ' + money(total);
     $('submitInventory').disabled = busy || !cart.length;
   }
   $('editProfile').addEventListener('click', async () => { try { await window.HawkAuth.requireUser(); window.HawkAuth.open('profile',$('editProfile')); } catch (error) { message(error.message); } });
@@ -51,7 +51,7 @@
       try { pending = JSON.parse(localStorage.getItem(storageKey) || 'null'); } catch { pending = null; }
       const snapshot = JSON.stringify(items);
       if (!pending || pending.snapshot !== snapshot) { pending = { id: crypto.randomUUID(), snapshot }; localStorage.setItem(storageKey,JSON.stringify(pending)); }
-      const result = await api('prepare-order',{ id: pending.id, items, terms: '2026-11-01', accepted: true },true);
+      const result = await api('prepare-order',{ id: pending.id, items, terms: '2026-11-29', accepted: true },true);
       const mailto = 'mailto:' + result.to + '?subject=' + encodeURIComponent(result.subject) + '&body=' + encodeURIComponent(result.body);
       const gmail = 'https://mail.google.com/mail/?view=cm&fs=1&to=' + encodeURIComponent(result.to) + '&su=' + encodeURIComponent(result.subject) + '&body=' + encodeURIComponent(result.body);
       $('emailDraft').hidden = false;

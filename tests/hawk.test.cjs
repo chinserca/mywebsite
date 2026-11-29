@@ -18,11 +18,11 @@ function memoryBlob() {
   };
 }
 const user = { id: 'student-a',email: 'student@gmail.com',user_metadata: { name: 'Sam Student',grade: 8,class_name: '8A' } };
-const order = () => ({ id: crypto.randomUUID(),items: [{ id: 'infinity-cube',quantity: 2 }],terms: '2026-11-01',accepted: true });
-test('email uses verified account details, all quantities, authoritative catalog costs, and 50% rule', () => {
+const order = () => ({ id: crypto.randomUUID(),items: [{ id: 'infinity-cube',quantity: 2 }],terms: core.TERMS,accepted: true });
+test('email uses verified account details, all quantities, authoritative catalog costs, and 25% rule', () => {
   const result=core.prepareEmail(user,order());
   assert.equal(result.to,'leocoobie@gmail.com');
-  for (const text of ['Sam Student','student@gmail.com','Grade: 8','Class: 8A','2 × Infinity cube','$5.00','50%','will not receive the item']) assert.ok(result.body.includes(text),text);
+  for (const text of ['Sam Student','student@gmail.com','Grade: 8','Class: 8A','2 × Infinity cube','$6.00','25%','will not receive the item']) assert.ok(result.body.includes(text),text);
   assert.throws(() => core.prepareEmail({ ...user,user_metadata: {} },order()),/name, grade, and class/);
 });
 test('invalid products, duplicate products, fractional/oversized quantities and missing terms are rejected', () => {
