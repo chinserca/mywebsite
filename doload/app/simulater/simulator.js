@@ -1,12 +1,14 @@
 import * as THREE from 'three';
-import {setupWorkshop} from './workshop.js?v=base-identity';
-import {setupSound} from './sound.js';
-import {buildDrone} from './drone-model.js?v=base-identity';
+import {blocksMotion, obstacleTop} from './city-collision.js?v=wall-descent';
+import {hasTreeClearance} from './tree-placement.js';
+import {setupWorkshop} from './workshop.js?v=city-refresh';
+import {setupSound} from './sound.js?v=dji-startup';
+import {buildDrone} from './drone-model.js?v=city-refresh';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js';
 
 const el = id => document.getElementById(id);
 const sound=setupSound(el('sound'));
-const vehicles = [
+const vehicleSlots = [
   {name:'Tesla Roadster', kind:'car', paint:0xef4b46, health:160, thrusters:true, speed:35, response:3, description:'Electric sports car · fast on the road'},
   {name:'DJI Avata 2', kind:'drone', batterySeconds:240, paint:0x39485e, health:120, fpv:true, bladeGuards:true, speed:26, climb:13, response:4.5, description:'FPV drone · quick and agile'},
   {name:'DJI Mini 4K', kind:'drone', batterySeconds:360, paint:0xc5cad2, health:75, speed:16, climb:8, response:5.5, description:'Camera drone · gentle handling'},
@@ -15,13 +17,14 @@ const vehicles = [
   {name:'DJI Mavic 3 Pro', kind:'drone', batterySeconds:420, paint:0x566170, health:110, speed:22, climb:9, response:3.5, description:'Camera drone · steady handling'},
   {name:'DJI Neo', kind:'drone', batterySeconds:210, paint:0xd6dee5, health:65, bladeGuards:true, speed:14, climb:7, response:6, description:'Compact drone · guarded propellers'},
   {name:'FPV Racer', fpv:true, kind:'drone', batterySeconds:210, paint:0xee613f, health:90, speed:34, climb:16, response:5, description:'Racing drone · high speed'},
-  {name:'Surveyor', kind:'drone', batterySeconds:540, paint:0xe4ac42, health:145, speed:17, climb:8, response:3, description:'Survey drone · sturdy and steady'},
+  null, // Retired network ID 8.
   {name:'Micro Whoop', fpv:true, kind:'drone', batterySeconds:180, paint:0x8f70d8, health:55, bladeGuards:true, speed:12, climb:9, response:8, description:'Compact FPV drone · quick turns and blade guards'},
   {name:'Sky Courier', kind:'drone', batterySeconds:420, paint:0x42a7a3, health:130, speed:24, climb:12, response:4, description:'Cargo drone · balanced speed and durability'},
   {name:'Cinewhoop', kind:'drone', batterySeconds:240, fpv:true, bladeGuards:true, paint:0x295d89, health:105, speed:19, climb:10, response:5, description:'Guarded FPV drone · smooth handling'},
   {name:'Horizon Explorer', kind:'drone', batterySeconds:480, paint:0xe3e0cf, health:100, speed:20, climb:9, response:4, description:'Camera drone · stabilized view'},
-  {name:'Long Range FPV', kind:'drone', batterySeconds:360, fpv:true, paint:0x334956, health:115, speed:30, climb:14, response:3, description:'FPV drone · fast cruising'}
+  null // Retired network ID 13.
 ];
+const vehicles=vehicleSlots.filter(Boolean);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9d7f1);
@@ -63,12 +66,14 @@ function mesh(geometry,color,x,y,z,parent=scene) {
 function box(w,h,d,color,x,y,z,parent) {
   return mesh(new THREE.BoxGeometry(w,h,d),color,x,y,z,parent);
 }
-const ground=box(860,.4,860,0x687179,0,-.25,0);
+const cityLimit=460;
+const roadLength=cityLimit*2;
+const ground=box(roadLength+140,.4,roadLength+140,0x687179,0,-.25,0);
 ground.castShadow=false;
 const obstacles=[];
 const roofs=[];
-const avenueXs=[-324,-270,-216,-162,-108,-54,0,54,108,162,216,270,324];
-const streetZs=[-317,-254,-191,-128,-65,-2,61,124,187,250,313];
+const avenueXs=Array.from({length:17},(_,index)=>(index-8)*54);
+const streetZs=Array.from({length:15},(_,index)=>(index-7)*63-2);
 
 const asphalt=material(0x343c46);
 const concrete=material(0xaeb4b8);
@@ -95,21 +100,21 @@ concrete.map.repeat.set(12,12);
 const lineMaterial=material(0xf2e7c4);
 const laneMarks=[];
 for(const x of avenueXs){
-  const avenue=new THREE.Mesh(new THREE.BoxGeometry(11,.045,700),asphalt);
+  const avenue=new THREE.Mesh(new THREE.BoxGeometry(11,.045,roadLength),asphalt);
   avenue.position.set(x,.015,0);
   avenue.receiveShadow=true;
   scene.add(avenue);
-  for(let z=-340;z<=340;z+=8){
+  for(let z=-cityLimit+8;z<=cityLimit-8;z+=8){
     if(streetZs.some(street=>Math.abs(street-z)<7))continue;
     laneMarks.push([x,z,false]);
   }
 }
 for(const z of streetZs){
-  const street=new THREE.Mesh(new THREE.BoxGeometry(700,.045,11),asphalt);
+  const street=new THREE.Mesh(new THREE.BoxGeometry(roadLength,.045,11),asphalt);
   street.position.set(0,.015,z);
   street.receiveShadow=true;
   scene.add(street);
-  for(let x=-340;x<=340;x+=8){
+  for(let x=-cityLimit+8;x<=cityLimit-8;x+=8){
     if(avenueXs.some(avenue=>Math.abs(avenue-x)<7))continue;
     laneMarks.push([x,z,true]);
   }
@@ -124,29 +129,77 @@ laneMarks.forEach(([x,z,horizontal],i)=>{
 });
 scene.add(marks);
 
-const facadeCanvas=document.createElement('canvas');
-facadeCanvas.width=128;
-facadeCanvas.height=256;
-const facadeInk=facadeCanvas.getContext('2d');
-facadeInk.fillStyle='#b4bdc5';
-facadeInk.fillRect(0,0,128,256);
-for(let floor=0;floor<8;floor++)for(let column=0;column<4;column++){
-  const x=column*32+6,y=floor*32+6;
-  facadeInk.fillStyle=(floor*7+column)%5===0?'#d3bc8a':'#304858';
-  facadeInk.fillRect(x,y,21,19);
-  facadeInk.fillStyle='#708c9c';
-  facadeInk.fillRect(x+2,y+2,17,3);
+function facadeTexture(style){
+  const canvas=document.createElement('canvas');
+  canvas.width=128;
+  canvas.height=256;
+  const ink=canvas.getContext('2d');
+  ink.fillStyle=['#a2aeb7','#af7661','#718a9c','#c9b894'][style];
+  ink.fillRect(0,0,128,256);
+  for(let floor=0;floor<8;floor++){
+    const y=floor*32;
+    ink.fillStyle=style===1?'#c3917d':'#9faeb4';
+    ink.fillRect(0,y+28,128,style===1?1:3);
+    if(style===1)for(let row=5;row<28;row+=6){
+      ink.fillRect(0,y+row,128,1);
+      for(let x=(row%2)*8;x<128;x+=16)ink.fillRect(x,y+row,1,6);
+    }
+    const columns=style===2?6:style===3?3:4;
+    const pitch=128/columns;
+    for(let column=0;column<columns;column++){
+      const x=column*pitch+4;
+      const windowWidth=pitch-(style===2?6:12);
+      const glass=ink.createLinearGradient(x,y+4,x+windowWidth,y+26);
+      glass.addColorStop(0,style===2?'#92b8c9':'#698591');
+      glass.addColorStop(1,(floor*7+column)%9===0?'#dbc59b':'#344d5d');
+      ink.fillStyle='#555b5b';
+      ink.fillRect(x-1,y+3,windowWidth+2,24);
+      ink.fillStyle=glass;
+      ink.fillRect(x,y+4,windowWidth,22);
+      if(style===3){
+        ink.fillStyle='#e0ceb0';
+        ink.fillRect(x+windowWidth/2,y+4,1,22);
+      }
+    }
+  }
+  const texture=new THREE.CanvasTexture(canvas);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+  return texture;
 }
-const facade=new THREE.CanvasTexture(facadeCanvas);
-facade.colorSpace=THREE.SRGBColorSpace;
-const facadeColors=[0xc3d7dd,0xdbc8b0,0x9baab1,0xd3d7d6];
-const facades=facadeColors.map(color=>{
-  const side=material(color);
-  side.map=facade;
-  side.roughness=.48;
-  const roof=material(0x656c72);
-  return [side,side,roof,roof,side,side];
-});
+const facades=[0,1,2,3].map(facadeTexture);
+const roofMaterial=material(0x656c72);
+const parks=[{x:27,z:29.5},{x:-81,z:92.5},{x:81,z:-96.5}];
+const shoppingBlocks=[{x:27,z:-33.5},{x:-81,z:-33.5}];
+function storefront(x,z,name,color){
+  const width=11, depth=10, height=5;
+  box(width,height,depth,0xd3c3aa,x,height/2,z);
+  box(width+.4,.25,depth+.4,0x4a545a,x,height,z);
+  const frontage=z+depth/2+.06;
+  box(8.8,2.5,.12,0x355467,x,1.55,frontage);
+  box(.9,2.4,.15,0x647984,x,.08+1.2,frontage+.04);
+  box(width,.12,1.5,color,x,3.0,frontage+.7).rotation.x=-.14;
+  const sign=document.createElement('canvas');
+  sign.width=256;
+  sign.height=48;
+  const ink=sign.getContext('2d');
+  ink.fillStyle='#20313b';
+  ink.fillRect(0,0,256,48);
+  ink.fillStyle='#fff4d3';
+  ink.font='bold 27px sans-serif';
+  ink.textAlign='center';
+  ink.textBaseline='middle';
+  ink.fillText(name,128,24,245);
+  const texture=new THREE.CanvasTexture(sign);
+  texture.colorSpace=THREE.SRGBColorSpace;
+  const plaque=new THREE.Mesh(new THREE.PlaneGeometry(8,1.5),new THREE.MeshBasicMaterial({map:texture}));
+  plaque.position.set(x,4.05,frontage+.04);
+  scene.add(plaque);
+  const bounds={x,z,width:width/2,depth:depth/2,height:height+.13};
+  obstacles.push(bounds);
+  roofs.push(bounds);
+}
+
 for(let column=0;column<avenueXs.length-1;column++){
   for(let row=0;row<streetZs.length-1;row++){
     const x=(avenueXs[column]+avenueXs[column+1])/2;
@@ -157,19 +210,24 @@ for(let column=0;column<avenueXs.length-1;column++){
     scene.add(block);
     const plaza=x===-27&&z===29.5;
     const flightCorridor=z===-33.5&&Math.abs(x)<35;
-    if(plaza||flightCorridor)continue;
-    const center=1-Math.min(1,Math.hypot(x,z)/360);
+    if(shoppingBlocks.some(block=>block.x===x&&block.z===z)){
+      storefront(x-12,z+8,x>0?'Corner Grocery':'Bike Shop',0x772a34);
+      storefront(x+12,z+8,x>0?'Park Cafe':'Bookshop',0x226755);
+      continue;
+    }
+    if(plaza||flightCorridor||parks.some(park=>park.x===x&&park.z===z))continue;
+    const center=1-Math.min(1,Math.hypot(x,z)/cityLimit);
     for(const offset of [-12,12]){
       const tower=(column*7+row*3+(offset>0?1:0))%9===0;
-      const height=7+Math.round(center*(tower?43:24))+(column*13+row*7+offset+12)%12;
+      const style=(column*3+row+(offset>0?1:0))%facades.length;
+      const height=style===3&&!tower?5+(row+column)%4:7+Math.round(center*(tower?43:24))+(column*13+row*7+offset+12)%12;
       const width=16+(column+row)%4;
       const depth=19+(column*3+row)%7;
-      const buildingMaterials=facades[(column+row+(offset>0?1:0))%facades.length];
-      const side=buildingMaterials[0].clone();
-      side.map=facade.clone();
-      side.map.wrapS=side.map.wrapT=THREE.RepeatWrapping;
-      side.map.repeat.set(Math.max(1,width/15),Math.max(.5,height/25));
-      const building=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),[side,side,buildingMaterials[2],buildingMaterials[3],side,side]);
+      const side=material(0xffffff);
+      side.map=facades[style].clone();
+      side.map.repeat.set(Math.max(.75,width/17),Math.max(.18,height/24));
+      side.roughness=style===2?.23:.67;
+      const building=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),[side,side,roofMaterial,roofMaterial,side,side]);
       building.position.set(x+offset,height/2,z+(offset>0?9:-9));
       building.castShadow=building.receiveShadow=true;
       scene.add(building);
@@ -177,12 +235,29 @@ for(let column=0;column<avenueXs.length-1;column++){
         const front=building.position.z+depth/2+.04;
         box(2.6,2.5,.08,0x243c48,building.position.x,1.3,front);
         box(3.5,.14,1.1,0x646d70,building.position.x,2.7,front+.35);
-        box(width,.22,depth,0x727a7f,building.position.x,height+.1,building.position.z);
+        if(style!==3||tower)box(width,.22,depth,0x727a7f,building.position.x,height+.1,building.position.z);
         const roofUnit=box(2.2,1,1.6,0x959e9f,building.position.x+width*.24,height+.5,building.position.z);
         roofUnit.material.metalness=.35;
         const unitBounds={x:roofUnit.position.x,z:roofUnit.position.z,width:1.1,depth:.8,height:height+1};
         obstacles.push(unitBounds);
         roofs.push(unitBounds);
+      }
+      if(style===3&&!tower){
+        const roofRise=2.7, roofX=building.position.x, roofZ=building.position.z;
+        const gable=new THREE.Shape();
+        gable.moveTo(-width/2,0);
+        gable.lineTo(0,roofRise);
+        gable.lineTo(width/2,0);
+        gable.closePath();
+        mesh(new THREE.ExtrudeGeometry(gable,{depth,bevelEnabled:false}),0x553f3a,roofX,height,roofZ-depth/2);
+        const gabledRoof={x:roofX,z:roofZ,width:width/2,depth:depth/2,height:height+roofRise,gableBase:height};
+        obstacles.push(gabledRoof);
+        roofs.push(gabledRoof);
+      }else if(style===2&&!tower){
+        const crown={x:building.position.x,z:building.position.z,width:width*.36,depth:depth*.38,height:height+4};
+        box(crown.width*2,4,crown.depth*2,0x698491,crown.x,height+2,crown.z);
+        obstacles.push(crown);
+        roofs.push(crown);
       }
       if(tower){
         box(width*.56,2,depth*.55,0x58656c,building.position.x,height+1,building.position.z);
@@ -200,21 +275,67 @@ box(15,.05,15,0x334f65,-26,.105,10);
 mesh(new THREE.RingGeometry(4.8,5.05,48),0xa9ebf7,-26,.14,10).rotation.x=-Math.PI/2;
 box(28,.04,22,0x769477,-27,.105,38);
 box(3,.025,22,0xbcb8a4,-27,.14,38);
-for(const [x,z] of [[-42,18],[-12,18],[-42,40],[-12,40],[-35,46],[-18,46],[-42,-14],[39,-14]]){
-  box(6,.15,6,0x527050,x,.14,z);
-  mesh(new THREE.CylinderGeometry(.27,.39,3,20),0x78634d,x,1.6,z);
-  const crown=mesh(new THREE.SphereGeometry(2.35,28,18),0x477554,x,4.4,z);
-  crown.scale.y=1.25;
-  obstacles.push({x,z,radius:2.35,height:7.4});
+const trees=[[-42,18],[-12,18],[-42,40],[-12,40],[-35,46],[-18,46],[-42,-14],[39,-14]];
+for(const {x,z} of parks){
+  box(39,.07,48,0x628358,x,.1,z);
+  box(2.5,.02,47,0xc9bba2,x,.15,z);
+  box(38,.02,2.5,0xc9bba2,x,.15,z);
+  const basin=mesh(new THREE.CylinderGeometry(2.6,2.7,.45,32),0x879393,x,.32,z);
+  basin.castShadow=false;
+  mesh(new THREE.CylinderGeometry(2.35,2.35,.025,32),0x58acc1,x,.56,z);
+  obstacles.push({x,z,radius:2.6,height:.56});
+  for(const offset of [-12,12]){
+    trees.push([x+offset,z-15],[x+offset,z+15]);
+    box(2.1,.14,.55,0x996b43,x+offset,.55,z+3);
+    box(2.1,.45,.12,0x996b43,x+offset,.84,z+3.24);
+    for(const leg of [-.8,.8])box(.1,.45,.42,0x343e3e,x+offset+leg,.28,z+3);
+  }
 }
-for(const [x,z] of [[0,-65],[54,-65],[0,-2],[54,-2]]){
+for(const x of avenueXs.filter(x=>Math.abs(x)<=162)){
+  for(const z of [87,149,212,-101,-164])trees.push([x+8.3,z]);
+}
+// Reserve room for both crowns, including the smaller crown's offset.
+const plantedTrees=[];
+for(const [index,[x,z]] of trees.entries()){
+  const scale=.78+(index%5)*.12;
+  const radius=2.2*scale;
+  if(hasTreeClearance(x,z,radius+.35,obstacles)){
+    plantedTrees.push({x,z,scale,index});
+    obstacles.push({x,z,radius,height:7.35*scale});
+  }
+}
+const treeTransform=new THREE.Object3D();
+const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.24,.38,3,14),material(0x736052),plantedTrees.length);
+const crowns=new THREE.InstancedMesh(new THREE.SphereGeometry(1,24,16),material(0xffffff),plantedTrees.length*2);
+for(let i=0;i<plantedTrees.length;i++){
+  const {x,z,scale,index}=plantedTrees[i];
+  treeTransform.position.set(x,1.5*scale,z);
+  treeTransform.scale.set(scale,scale,scale);
+  treeTransform.updateMatrix();
+  trunks.setMatrixAt(i,treeTransform.matrix);
+  for(let crown=0;crown<2;crown++){
+    treeTransform.position.set(x+(crown?.74:0)*scale,(crown?3.55:4.8)*scale,z);
+    treeTransform.scale.set((crown?1.45:2.1)*scale,(crown?1.6:2.55)*scale,(crown?1.38:2.05)*scale);
+    treeTransform.updateMatrix();
+    crowns.setMatrixAt(i*2+crown,treeTransform.matrix);
+    crowns.setColorAt(i*2+crown,new THREE.Color([0x44784e,0x5f8547,0x386856][(index+crown)%3]));
+  }
+}
+trunks.castShadow=crowns.castShadow=true;
+trunks.receiveShadow=crowns.receiveShadow=true;
+scene.add(trunks,crowns);
+const junctions=[[0,-65],[54,-65],[0,-2],[54,-2],[-54,-2],[-54,61],[0,61],[54,61],[108,61],[108,-2],[0,124],[-108,-65]];
+for(const [x,z] of junctions){
   for(const sign of [-1,1]){
     const poleX=x+sign*7.2,poleZ=z+sign*7.2;
-    mesh(new THREE.CylinderGeometry(.085,.12,6.5,12),0x56606a,poleX,3.25,poleZ);
-    box(3.1,.1,.1,0x56606a,poleX-sign*1.5,6.5,poleZ);
-    const lamp=box(.65,.08,.32,0xfff0c9,poleX-sign*2.6,6.45,poleZ);
-    lamp.material.emissive.setHex(0x544a32);
-    obstacles.push({x:poleX,z:poleZ,radius:.12,height:6.5});
+    const arm=new THREE.QuadraticBezierCurve3(new THREE.Vector3(poleX,5.1,poleZ),new THREE.Vector3(poleX,6.6,poleZ),new THREE.Vector3(poleX-sign*2.6,6.6,poleZ));
+    mesh(new THREE.CylinderGeometry(.085,.12,5.3,12),0x56606a,poleX,2.65,poleZ);
+    mesh(new THREE.TubeGeometry(arm,12,.052,8,false),0x56606a,0,0,0);
+    const lamp=mesh(new THREE.SphereGeometry(1,16,8),0xfff0c9,poleX-sign*2.6,6.55,poleZ);
+    lamp.scale.set(.38,.11,.18);
+    lamp.material.emissive.setHex(0xe2bc74);
+    lamp.material.emissiveIntensity=.8;
+    obstacles.push({x:poleX,z:poleZ,radius:.12,height:6.6});
   }
   for(let stripe=-4;stripe<=4;stripe+=2){
     box(.9,.015,2.4,0xf4f1dc,x+stripe,.05,z+6.5);
@@ -235,6 +356,10 @@ let rotors=[],wheels=[],liftFlames=[],boostFlames=[];
 let health=0, lastImpact=-Infinity, spinRemaining=0;
 let landed=false;
 let hovering=false;
+function releaseHover(){
+  hovering=false;
+  el('hover').setAttribute('aria-pressed','false');
+}
 function toggleHover(){
   if(vehicle?.kind!=='drone'||!health||collisionFall||emergencyLanding)return;
   hovering=!hovering;
@@ -425,6 +550,7 @@ function choose(config){
       ? 'W/S accelerate or reverse · A/D steer · Space lift thrusters · Shift forward boost · C change view'
       : 'W/S accelerate or reverse · A/D steer · Space brake · C change view';
   resetVehicle();
+  void sound.startup(config.modelName??config.name);
 }
 for(const config of vehicles){
   const button=document.createElement('button');
@@ -441,7 +567,7 @@ const createButton=document.createElement('button');
 createButton.id='createDrone';
 createButton.textContent='Create';
 el('vehicles').append(createButton);
-setupWorkshop(vehicles,choose);
+setupWorkshop(vehicles,choose,config=>vehicleSlots.indexOf(config));
 el('garage').onclick=()=>{
   keys.clear();
   clearCourse();
@@ -515,6 +641,7 @@ addEventListener('keydown',event=>{
     event.preventDefault();
     if(!health)return;
     if(event.target instanceof HTMLButtonElement)event.target.blur();
+    if(hovering&&key!=='shift')releaseHover();
     keys.add(key);
   }
 });
@@ -526,6 +653,7 @@ for(const button of document.querySelectorAll('[data-key]')){
     event.preventDefault();
     if(!health)return;
     button.setPointerCapture(event.pointerId);
+    if(hovering)releaseHover();
     keys.add(button.dataset.key);
   };
   for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,()=>keys.delete(button.dataset.key));
@@ -535,16 +663,18 @@ const wish=new THREE.Vector3();
 const proposed=new THREE.Vector3();
 const wind=new THREE.Vector3();
 let lastWindReadout=-Infinity;
-const lowerBound=new THREE.Vector3(-360,0,-360);
-const upperBound=new THREE.Vector3(360,48,360);
+const lowerBound=new THREE.Vector3(-cityLimit,0,-cityLimit);
+const upperBound=new THREE.Vector3(cityLimit,48,cityLimit);
 function surfaceBelow(x,z,maxY,clearance){
   let surface=clearance;
   for(const roof of roofs){
-    const top=roof.height+clearance;
+    const top=obstacleTop(roof,x)+clearance;
     if(top<=maxY&&top>surface&&Math.abs(x-roof.x)<=roof.width&&Math.abs(z-roof.z)<=roof.depth)surface=top;
   }
   return surface;
 }
+const fallAcceleration=22;
+const fallSpeedLimit=42;
 let last=performance.now();
 function tick(now){
   const dt=Math.min(.05,(now-last)/1000);
@@ -566,7 +696,7 @@ function tick(now){
     const easing=1-Math.exp(-dt*vehicle.response);
     if(drone&&(!health||collisionFall)){
       if(position.y>surfaceBelow(position.x,position.z,position.y,clearance)){
-        velocity.y=Math.max(-32,velocity.y-14*dt);
+        velocity.y=Math.max(-fallSpeedLimit,velocity.y-fallAcceleration*dt);
         model.rotation.x+=dt*3;
         model.rotation.z+=dt*4;
       }else{
@@ -598,7 +728,8 @@ function tick(now){
       wish.set(direction('d','a'),0,-direction('w','s'));
       if(wish.lengthSq()>1)wish.normalize();
       wish.multiplyScalar(vehicle.speed).applyAxisAngle(up,yaw);
-      wish.y=direction('arrowup','arrowdown')*vehicle.climb;
+      const climbInput=direction('arrowup','arrowdown');
+      wish.y=climbInput*vehicle.climb*(climbInput<0?1.35:1);
       if(!landed)wish.addScaledVector(wind,(.35+position.y*.012)*(vehicle.windStabilizer?.55:1));
       if(landed||hovering)wish.set(0,0,0);
       else if(keys.has('arrowdown')&&!keys.has('arrowup')&&position.y<1.8){
@@ -621,7 +752,7 @@ function tick(now){
       const steer=position.y>.1?1:THREE.MathUtils.clamp(speed/7,-1,1);
       yaw-=direction('d','a')*dt*1.65*steer;
       const vertical=vehicle.thrusters
-        ? THREE.MathUtils.clamp(velocity.y+(lift?18:-14)*dt,-32,19)
+        ? THREE.MathUtils.clamp(velocity.y+(lift?18:-fallAcceleration)*dt,-fallSpeedLimit,19)
         : 0;
       velocity.set(-Math.sin(yaw)*speed,vertical,-Math.cos(yaw)*speed);
       wheels.forEach(wheel=>wheel.rotation.x-=speed*dt/.43);
@@ -631,6 +762,21 @@ function tick(now){
     proposed.copy(position).addScaledVector(velocity,dt).clamp(lowerBound,upperBound);
     if(proposed.x===lowerBound.x&&velocity.x<0||proposed.x===upperBound.x&&velocity.x>0)velocity.x=0;
     if(proposed.z===lowerBound.z&&velocity.z<0||proposed.z===upperBound.z&&velocity.z>0)velocity.z=0;
+    const blockedX=proposed.x!==position.x&&blocksMotion(obstacles,position.x,position.z,proposed.x,proposed.y,position.z);
+    const nextX=blockedX?position.x:proposed.x;
+    const blockedZ=proposed.z!==position.z&&blocksMotion(obstacles,nextX,position.z,nextX,proposed.y,proposed.z);
+    proposed.x=nextX;
+    if(blockedZ)proposed.z=position.z;
+    if(blockedX||blockedZ){
+      const impactSpeed=Math.hypot(blockedX?velocity.x:0,blockedZ?velocity.z:0);
+      if(drone&&!vehicle.bladeGuards&&health&&spinRemaining===0&&impactSpeed>2&&now-lastImpact>=450){
+        spinRemaining=Math.PI*2;
+      }
+      damage((impactSpeed-2)*3,now);
+      if(blockedX)velocity.x=0;
+      if(blockedZ)velocity.z=0;
+      speed*=.25;
+    }
     const surface=velocity.y<=0?surfaceBelow(proposed.x,proposed.z,position.y,clearance):clearance;
     const touchingSurface=proposed.y<=surface;
     const wreckLanded=drone&&(!health||collisionFall)&&touchingSurface;
@@ -642,22 +788,7 @@ function tick(now){
         velocity.set(0,0,0);
       }
     }else if(proposed.y===upperBound.y&&velocity.y>0)velocity.y=0;
-    const blocked=obstacles.some(({x,z,radius,width,depth,height})=>{
-      if(proposed.y>=height)return false;
-      return radius ? Math.hypot(proposed.x-x,proposed.z-z)<radius+1
-        : Math.abs(proposed.x-x)<width+1&&Math.abs(proposed.z-z)<depth+1;
-    });
-    if(blocked){
-      const impactSpeed=Math.hypot(velocity.x,velocity.z);
-      if(drone&&!vehicle.bladeGuards&&health&&spinRemaining===0&&impactSpeed>2&&now-lastImpact>=450){
-        spinRemaining=Math.PI*2;
-      }
-      damage((impactSpeed-2)*3,now);
-      velocity.x*=.25;
-      velocity.z*=.25;
-      speed*=.25;
-      position.y=proposed.y;
-    }else position.copy(proposed);
+    position.copy(proposed);
     if(wreckLanded){
       velocity.set(0,0,0);
       if(collisionFall){landed=true;collisionFall=false;}
@@ -732,7 +863,7 @@ async function syncPeers(){
   try{
     const response=await fetch(presenceUrl,{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,grounded:landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??vehicles.indexOf(vehicle),x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
+      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,grounded:landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??vehicleSlots.indexOf(vehicle),x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
       signal:AbortSignal.timeout(4500)
     });
     if(!response.ok)throw new Error('Connection unavailable');
@@ -751,7 +882,7 @@ async function syncPeers(){
     }
     const active=new Set();
     for(const player of players){
-      const base=vehicles[player.vehicle];
+      const base=vehicleSlots[player.vehicle];
       if(!base)continue;
       const signature=JSON.stringify([player.vehicle,player.custom??null]);
       const config=player.custom?{...base,modelName:base.name,...player.custom}:base;
@@ -773,7 +904,7 @@ async function syncPeers(){
       peer.grounded=player.grounded??player.y<=landingHeight+.1;
     }
     for(const [id,peer] of peers)if(!active.has(id))removePeer(id,peer);
-    el('online').textContent=players.length+' other '+(players.length===1?'player':'players')+' online';
+    el('online').textContent=active.size+' other '+(active.size===1?'player':'players')+' online';
   }catch{
     el('online').textContent='Multiplayer unavailable';
   }finally{

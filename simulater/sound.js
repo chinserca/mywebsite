@@ -1,5 +1,14 @@
+// Original startup chimes with a distinct pitch pattern for each airframe.
+const startupNotes = {
+  'DJI Avata 2': [392, 587, 784],
+  'DJI Mini 4K': [523, 659, 880],
+  'DJI Air 3': [440, 554, 740, 880],
+  'DJI Mavic 3 Pro': [349, 523, 698, 1047],
+  'DJI Neo': [587, 784, 988]
+};
+
 export function setupSound(button){
-  let context, master, motor, harmonics, motorGain, air, airGain, noise, enabled=false;
+  let context, master, motor, harmonics, motorGain, air, airGain, noise, enabled=false, explicitlyMuted=false;
 
   function initialize(){
     context=new AudioContext();
@@ -49,6 +58,7 @@ export function setupSound(button){
       }finally{button.disabled=false;}
     }
     enabled=!enabled;
+    explicitlyMuted=!enabled;
     button.setAttribute('aria-pressed',String(enabled));
     button.textContent=enabled?'Sound: On':'Sound: Off';
     updateVolume();
@@ -56,6 +66,29 @@ export function setupSound(button){
   document.addEventListener('visibilitychange',updateVolume);
 
   return {
+    async startup(name){
+      const notes=startupNotes[name];
+      if(!Object.hasOwn(startupNotes,name)||explicitlyMuted||document.hidden)return;
+      try{
+        if(!context)initialize();
+        await context.resume();
+      }catch{return;}
+      if(explicitlyMuted||document.hidden)return;
+      const now=context.currentTime;
+      notes.forEach((pitch,index)=>{
+        const tone=context.createOscillator();
+        const envelope=context.createGain();
+        const start=now+index*.12;
+        tone.type='triangle';
+        tone.frequency.value=pitch;
+        envelope.gain.setValueAtTime(.001,start);
+        envelope.gain.exponentialRampToValueAtTime(.12,start+.016);
+        envelope.gain.exponentialRampToValueAtTime(.001,start+.2);
+        tone.connect(envelope).connect(context.destination);
+        tone.start(start);
+        tone.stop(start+.21);
+      });
+    },
     update(vehicle,speed,climb,wind,throttle,thrust,running,firstPerson){
       if(!enabled)return;
       const now=context.currentTime;

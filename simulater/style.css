@@ -57,3 +57,17 @@ h1 { margin: 0; }
 
 .turning { display: flex; align-items: flex-end; gap: 6px; }
 @media (max-width: 1100px) { #touch:not([hidden]) { display: flex; } }
+
+#startup { position: fixed; inset: 0; z-index: 10; overflow: hidden; }
+.boot-panel { position: absolute; inset: 0; background: #030504; transition: transform .85s cubic-bezier(.68,0,.28,1); }
+.boot-left { clip-path: polygon(0 0, 50% 0, 47% 20%, 52% 38%, 48% 58%, 53% 76%, 49% 100%, 0 100%); }
+.boot-right { clip-path: polygon(50% 0, 100% 0, 100% 100%, 49% 100%, 53% 76%, 48% 58%, 52% 38%, 47% 20%); }
+#bootText { position: absolute; top: 32%; left: max(24px,calc(50% - 220px)); color: #62ff89; font: clamp(16px,3vw,24px) ui-monospace,monospace; }
+.opening .boot-left { transform: translateX(-105%); }
+.opening .boot-right { transform: translateX(105%); }
+.opening #bootText { opacity: 0; transition: opacity .15s; }
+#modePicker { position: relative; margin: 23vh auto 0; padding: 30px; width: min(500px,calc(100% - 24px)); text-align: center; background: #101f30f2; border: 1px solid #6595b4; border-radius: 20px; }
+.mode-buttons { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px; }
+.mode-buttons button:disabled { opacity: .58; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .boot-panel, .opening #bootText { transition: none; } }
+#startup:not(.opening) { background: #030504; }

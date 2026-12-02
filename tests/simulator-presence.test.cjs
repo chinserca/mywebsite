@@ -60,3 +60,11 @@ test('outdated packets cannot cause drone collision damage',async()=>{
  assert.equal(result.collision,false);
  assert.equal((await api.send({...observer,y:5,canCollide:true})).collision,false);
 });
+
+test('players remain visible beyond the old city boundary', async () => {
+ const api=server();
+ await api.send({...first,x:460,z:-460});
+ const peer=(await api.send(observer)).peers[0];
+ assert.equal(peer.x,460);
+ assert.equal(peer.z,-460);
+});

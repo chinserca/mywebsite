@@ -40,7 +40,8 @@
     $('accountEmail').disabled = recovery || mode === 'profile';
     $('accountPassword').closest('label').hidden = mode === 'profile';
     $('accountPassword').disabled = mode === 'profile';
-    $('accountPassword').minLength = mode === 'signup' || recovery ? 12 : 1;
+    $('accountPassword').minLength = mode === 'signup' || recovery ? 6 : 1;
+    $('accountPassword').placeholder = mode === 'signup' || recovery ? 'At least 6 characters' : 'Your password';
     $('accountPassword').autocomplete = mode === 'signup' || recovery ? 'new-password' : 'current-password';
     $('accountPassword').value = '';
     $('switchAccount').hidden = recovery || mode === 'profile';

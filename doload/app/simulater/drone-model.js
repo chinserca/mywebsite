@@ -8,12 +8,38 @@ const designs={
  'DJI Mavic 3 Pro':{body:[.44,.25,.86],span:1.14,reach:.92,blade:.65,color:0x777c7e,camera:'triple'},
  'DJI Neo':{body:[.29,.13,.52],span:.53,reach:.49,blade:.37,duct:.09,color:0xd6d8d5,camera:'neo'},
  'FPV Racer':{body:[.23,.09,.48],span:.82,reach:.78,blade:.58,color:0x292d31,camera:'fpv',frame:true,accent:0xf05f36},
- 'Surveyor':{body:[.47,.22,.6],span:1.2,reach:1.02,blade:.68,color:0xdcae48,camera:'survey',gear:true},
  'Micro Whoop':{body:[.19,.15,.28],span:.37,reach:.36,blade:.25,duct:.12,color:0x9c7cda,camera:'fpv',frame:true},
  'Sky Courier':{body:[.51,.25,.67],span:1.25,reach:1.02,blade:.72,color:0x3e6563,camera:'single',gear:true,cargo:true},
  'Cinewhoop':{body:[.27,.12,.48],span:.68,reach:.63,blade:.43,duct:.2,color:0x394b61,camera:'fpv',frame:true,actionCamera:true},
  'Horizon Explorer':{body:[.39,.24,.69],span:1.03,reach:.82,blade:.61,color:0xd7d1bf,camera:'dual',sensor:true},
- 'Long Range FPV':{body:[.25,.1,.65],span:1.06,reach:1.04,blade:.75,color:0x343a3f,camera:'fpv',frame:true,antenna:true}
+};
+
+// Loft the fuselage through rectangular and rounded cross-sections along its length.
+function fuselageGeometry(width,height,length,profile){
+ const vertices=[],indices=[];
+ const segments=24;
+ for(const [z,span,rise,offset] of profile){
+  for(let i=0;i<segments;i++){
+   const angle=(i/segments)*Math.PI*2;
+   const shape=value=>Math.sign(value)*Math.abs(value)**.62;
+   vertices.push(width*span*shape(Math.cos(angle)),height*(offset+rise*shape(Math.sin(angle))),length*z);
+  }
+ }
+ for(let row=0;row<profile.length-1;row++)for(let i=0;i<segments;i++){
+  const a=row*segments+i,b=row*segments+(i+1)%segments;
+  indices.push(a,b,a+segments,b,b+segments,a+segments);
+ }
+ const geometry=new THREE.BufferGeometry();
+ geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+ geometry.setIndex(indices);
+ geometry.computeVertexNormals();
+ return geometry;
+}
+
+const profiles={
+ compact:[[-1,0,0,0],[-.93,.64,.55,.04],[-.62,.92,.87,.03],[.06,1,1,0],[.67,.83,.76,-.12],[.96,.49,.53,-.16],[1,0,0,-.16]],
+ camera:[[-1,0,0,.06],[-.88,.76,.6,.08],[-.57,1,.96,.04],[.28,.91,1,0],[.75,.64,.69,-.12],[.97,.42,.59,-.16],[1,0,0,-.16]],
+ racer:[[-1,0,0,0],[-.91,.76,.74,0],[-.44,1,1,.03],[.16,.83,.63,0],[.8,.64,.45,-.05],[1,0,0,-.05]]
 };
 
 export function buildDrone(config,{group,mesh,box,rotors,remote}){
@@ -22,15 +48,10 @@ export function buildDrone(config,{group,mesh,box,rotors,remote}){
  const [width,height,length]=design.body;
  const color=config.name==='Workshop Drone'?config.paint:design.color;
  const guarded=!!config.bladeGuards;
- const shell=mesh(new THREE.SphereGeometry(1,36,22),color,0,0,0,group);
- shell.scale.set(width,height,length);
- shell.material.roughness=.48;
- if(design.frame){
-  shell.visible=false;
-  box(width*2,.07,length*2,0x25292c,0,-.03,0,group);
-  const canopy=mesh(new THREE.SphereGeometry(1,24,16),color,0,.08,-length*.62,group);
-  canopy.scale.set(width,.16,length*.44);
- }
+ const profile=design.frame||design.camera==='fpv'?profiles.racer:design.camera==='neo'||design.camera==='single'?profiles.compact:profiles.camera;
+ const shell=mesh(fuselageGeometry(width,height,length,profile),color,0,0,0,group);
+ shell.material.roughness=.42;
+ if(design.frame)box(width*2,.07,length*1.75,0x25292c,0,-.07,0,group);
  const battery=box(width*1.55,design.frame?.19:.07,length,design.frame?0x313437:color,0,height*.77,.12,group);
  if(design.frame){
   box(width*1.65,.025,.1,design.accent??0x646a71,0,battery.position.y+.11,.1,group);
@@ -45,7 +66,15 @@ export function buildDrone(config,{group,mesh,box,rotors,remote}){
   for(const direction of [-1,1]){
    const x=sign*design.span*(direction<0?1: .88),z=direction*design.reach;
    const rootX=sign*width*.7,rootZ=direction*length*.5;
-   const arm=box(Math.hypot(x-rootX,z-rootZ),design.frame?.075:.115,design.frame?.12:.16,design.frame?0x252b30:color,(x+rootX)/2,0,(z+rootZ)/2,group);
+   const armLength=Math.hypot(x-rootX,z-rootZ);
+   const armPlan=new THREE.Shape();
+   armPlan.moveTo(-armLength/2,-.087);
+   armPlan.lineTo(armLength/2,-.054);
+   armPlan.lineTo(armLength/2,.054);
+   armPlan.lineTo(-armLength/2,.087);
+   armPlan.closePath();
+   const arm=mesh(new THREE.ExtrudeGeometry(armPlan,{depth:.065,bevelThickness:.012,bevelSize:.012,bevelSegments:2}),design.frame?0x252b30:color,(x+rootX)/2,.0325,(z+rootZ)/2,group);
+   arm.geometry.rotateX(Math.PI/2);
    arm.rotation.y=-Math.atan2(z-rootZ,x-rootX);
    mesh(new THREE.CylinderGeometry(.105,.105,.12,20),0x53595e,rootX,0,rootZ,group);
    mesh(new THREE.CylinderGeometry(.12,.105,.16,24),config.motorBoost?0xb28a53:0x363c40,x,.055,z,group);
@@ -108,10 +137,6 @@ export function buildDrone(config,{group,mesh,box,rotors,remote}){
    const antenna=box(.025,.32,.025,0x353b41,sign*.17,.18,length*.9,group);
    antenna.rotation.z=sign*.32;
   }
- }
- if(design.camera==='survey'){
-  mesh(new THREE.SphereGeometry(.17,20,14),0x263641,0,-.4,-.2,group);
-  mesh(new THREE.CylinderGeometry(.15,.15,.045,20),0xc6cbd0,0,.3,.25,group);
  }
  if(design.cargo){
   box(.72,.43,.75,0xa6a9a3,0,-.47,.12,group);

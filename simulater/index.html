@@ -4,13 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Air &amp; Road Simulator</title>
-<link rel="stylesheet" href="style.css?v=touch-turning">
+<link rel="stylesheet" href="style.css?v=city-refresh">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
 <div id="world" aria-hidden="true"></div>
 <header><a href="../index.html">← AC</a><button id="garage" hidden>Change vehicle</button></header>
-<main id="picker">
+<section id="startup" aria-label="Simulator startup">
+ <div class="boot-panel boot-left" aria-hidden="true"></div>
+ <div class="boot-panel boot-right" aria-hidden="true"></div>
+ <div id="bootText" role="status"><p id="bootUser"></p><p id="bootStart"></p></div>
+</section>
+<main id="modePicker" hidden aria-labelledby="modeTitle">
+ <h1 id="modeTitle">Air &amp; Road Simulator</h1>
+ <div class="mode-buttons"><button id="normalMode" type="button">Normal</button><button type="button" disabled>Coming soon</button></div>
+</main>
+<main id="picker" hidden>
  <h1>Air &amp; Road Simulator</h1>
  <p>Pick a vehicle to explore the city or follow the checkpoints.</p>
  <div id="vehicles"></div>
@@ -36,6 +45,7 @@
 <div id="workshopBench" hidden></div>
 <button id="closeWorkshop">Back to vehicles</button>
 </dialog>
-<script type="module" src="simulator.js?v=downloads-interpolation"></script>
+<script src="startup.js" defer></script>
+<script type="module" src="simulator.js?v=dji-wall-descent"></script>
 </body>
 </html>
