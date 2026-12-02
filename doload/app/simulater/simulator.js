@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {blocksMotion, obstacleTop} from './city-collision.js?v=wall-descent';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=city-refresh';
-import {setupSound} from './sound.js?v=dji-startup';
+import {setupSound} from './sound.js?v=rotor-audio';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js';
 
