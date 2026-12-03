@@ -76,3 +76,13 @@ h1 { margin: 0; }
 #missionTeams::backdrop { background:#020a14ad; }
 #createTeam, #teamPilots { margin:12px 0; }
 #teamPilots { display:flex; flex-wrap:wrap; gap:6px; }
+
+#chatPanel { position:fixed; right:12px; top:64px; z-index:4; width:min(360px,calc(100% - 24px)); background:#12283a; color:#f2f7ff; border:1px solid #55758b; border-radius:12px; padding:12px; box-shadow:0 8px 30px #0005; }
+.chat-heading, #chatForm { display:flex; align-items:center; gap:8px; }
+.chat-heading { justify-content:space-between; }
+.chat-heading h2 { font-size:1rem; margin:0; }
+#chatLog { height:clamp(72px,24vh,215px); margin:8px 0; padding:6px 0; overflow:auto; list-style:none; }
+#chatLog li { padding:3px 0; overflow-wrap:anywhere; }
+#chatLog strong { color:#addfff; }
+#chatText { min-width:0; flex:1; padding:9px; border:1px solid #6589a3; border-radius:6px; color:#fff; background:#1e3c53; font:inherit; }
+#chatStatus { font-size:.8rem; margin:.5em 0 0; }

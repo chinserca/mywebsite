@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Air &amp; Road Simulator</title>
-<link rel="stylesheet" href="style.css?v=mission">
+<link rel="stylesheet" href="style.css?v=chat">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -31,7 +31,7 @@
  <label for="health">Health <progress id="health"></progress> <span id="healthValue"></span></label>
  <p id="batteryMeter" hidden><label for="battery">Battery <progress id="battery" max="100" value="100"></progress> <span id="batteryValue">100%</span></label></p>
  <p id="controls"></p>
- <div class="buttons"><button id="camera">View · Chase</button><button id="reset">Reset vehicle</button><button id="course" aria-pressed="false">Start course</button><button id="hover" hidden aria-pressed="false">Hover · Space</button><button id="sound" aria-pressed="false">Sound: Off</button></div>
+ <div class="buttons"><button id="camera">View · Chase</button><button id="reset">Reset vehicle</button><button id="course" aria-pressed="false">Start course</button><button id="hover" hidden aria-pressed="false">Hover · Space</button><button id="sound" aria-pressed="false">Sound: Off</button><button id="toggleChat" aria-controls="chatPanel" aria-expanded="false">Chat</button></div>
  <p id="raceStatus" role="status"></p>
  <section id="missionControls" hidden aria-label="Mission controls">
    <p id="missionStatus" role="status"></p>
@@ -51,6 +51,15 @@
  <div class="turning" aria-label="Drone turning"><button data-key="arrowleft" aria-label="Turn left">↶</button><button data-key="arrowright" aria-label="Turn right">↷</button></div>
  <div class="altitude"><button id="climb" data-key="arrowup" aria-label="Climb">+</button><button id="descend" data-key="arrowdown" aria-label="Descend">−</button></div>
 </div>
+<aside id="chatPanel" hidden aria-label="Multiplayer chat">
+ <div class="chat-heading"><h2>Chat</h2><button id="closeChat" type="button" aria-label="Close chat">×</button></div>
+ <ol id="chatLog" role="log" aria-label="Messages"></ol>
+ <form id="chatForm">
+   <input id="chatText" aria-label="Chat message" placeholder="Message your map" maxlength="160" required>
+   <button id="sendChat" type="submit">Send</button>
+ </form>
+ <p id="chatStatus" role="status"></p>
+</aside>
 <dialog id="missionTeams" aria-labelledby="missionTeamsTitle">
  <h2 id="missionTeamsTitle">Teams</h2>
  <p id="teamStatus" role="status"></p>
@@ -66,6 +75,6 @@
 <button id="closeWorkshop">Back to vehicles</button>
 </dialog>
 <script src="startup.js" defer></script>
-<script type="module" src="simulator.js?v=mission"></script>
+<script type="module" src="simulator.js?v=chat"></script>
 </body>
 </html>

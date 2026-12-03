@@ -1,3 +1,4 @@
+const {recordChat,messagesFrom}=require('../lib/simulator-chat.cjs');
 const {getCache}=require('@vercel/functions');
 const cache=getCache({namespace:'mywebsite-simulator-presence-v1'});
 const slotCount=16;
@@ -31,7 +32,7 @@ module.exports=async function handler(req,res){
  res.setHeader('Access-Control-Allow-Headers','Content-Type');
  if(req.method==='OPTIONS')return res.status(204).end();
  if(req.method!=='POST')return res.status(405).json({error:'Use POST'});
- if(Number(req.headers['content-length'])>1024)return res.status(413).json({error:'Position too large'});
+ if(Number(req.headers['content-length'])>2048)return res.status(413).json({error:'Position too large'});
  let input;
  try{input=typeof req.body==='string'?JSON.parse(req.body):req.body;}catch{
   return res.status(400).json({error:'Invalid JSON'});
@@ -60,6 +61,8 @@ module.exports=async function handler(req,res){
   if(slot===-1&&vehicle>=0)return res.status(503).json({error:'World is full'});
   const previous=records[slot];
   const outdated=sequence>0&&previous?.sequence>0&&sequence<=previous.sequence;
+  const chat=recordChat(previous?.chat,slot>=0&&vehicle>=0&&!outdated?input.chat:null,id,player.seen);
+  player.chat=chat.history;
   const unchanged=previous&&Object.keys(player).every(key=>key==='seen'||key==='sequence'||JSON.stringify(player[key])===JSON.stringify(previous[key]));
   const heartbeatDue=!previous||player.seen-previous.seen>=8000;
   if(slot>=0&&!outdated&&(!unchanged||heartbeatDue))await cache.set(slots[slot],player,{ttl:lifetime});
@@ -78,7 +81,9 @@ module.exports=async function handler(req,res){
     }
    }
   }
-  return res.status(200).json({peers,collision});
+  const chatPlayers=active.filter(peer=>peer&&peer.id!==id);
+  if(vehicle>=0&&slot>=0)chatPlayers.push(outdated?previous:player);
+  return res.status(200).json({peers,collision,chat:messagesFrom(chatPlayers,player.seen),chatAck:chat.ack,chatError:chat.error});
  }catch{
   return res.status(503).json({error:'World unavailable'});
  }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {setupChat} from './chat.js';
 import {missionLimit,missionPads,landingCircle} from './mission-map.js';
 import {createMissionScene} from './mission-scene.js';
 import {blocksMotion, obstacleTop} from './city-collision.js?v=wall-descent';
@@ -35,6 +36,7 @@ const missionDrones=[
 if(missionMode)for(const config of missionDrones)vehicleSlots[config.id]=config;
 const vehicles=missionMode?missionDrones:vehicleSlots.filter(Boolean);
 const pilotId=crypto.randomUUID();
+const chat=setupChat(pilotId,()=>keys.clear());
 let mission,spawnPad,mapNumber,myTeam=null;
 let missionPlayers=[];
 let missionActions=[];
@@ -600,6 +602,7 @@ el('garage').onclick=()=>{
   clearCourse();
   model.visible=false;
   mission?.drop(position,yaw);
+  chat.hide();
   vehicle=null;
   el('picker').hidden=false;
   el('garage').hidden=el('hud').hidden=el('touch').hidden=true;
@@ -656,7 +659,7 @@ el('hud').addEventListener('click',event=>{
   if(event.detail>0&&event.target instanceof HTMLButtonElement)event.target.blur();
 });
 addEventListener('keydown',event=>{
-  if(!vehicle||el('missionTeams').open||event.ctrlKey||event.metaKey||event.altKey)return;
+  if(!vehicle||el('chatPanel').contains(event.target)||el('missionTeams').open||event.ctrlKey||event.metaKey||event.altKey)return;
   const key=event.key.toLowerCase();
   if(key===' '&&event.target instanceof HTMLElement&&event.target.closest('button,a'))return;
   if(key===' '&&vehicle.kind==='drone'){
@@ -895,23 +898,26 @@ async function syncPeers(){
   }
   if(!navigator.onLine){
     el('online').textContent='Offline · solo play';
+    chat.disconnect('Chat is offline.');
     setTimeout(syncPeers,2000);
     return;
   }
   if(missionMode&&!vehicle&&!mapNumber){setTimeout(syncPeers,700);return;}
   const action=missionActions[0];
+  const outgoing=vehicle?chat.outgoing():null;
   const sendingRun=vehicleRun;
   const canCollide=vehicle?.kind==='drone'&&health>0&&!collisionFall&&performance.now()-lastDroneCrash>6500;
   try{
     const response=await fetch(presenceUrl,{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,map:mapNumber,action,grounded:landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??(vehicle?vehicleSlots.indexOf(vehicle):missionMode?8:-1),x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
+      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,map:mapNumber,action,chat:outgoing,grounded:landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??(vehicle?vehicleSlots.indexOf(vehicle):missionMode?8:-1),x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
       signal:AbortSignal.timeout(4500)
     });
     if(!response.ok)throw new Error('Connection unavailable');
     const result=await response.json();
     const players=missionMode?result.players.filter(player=>player.id!==playerId):result.peers;
     const {collision}=result;
+    if(vehicle)chat.receive(result,missionMode?result.map:'normal',outgoing);
     if(missionMode){
       missionOnline=true;
       mapNumber=result.map;
@@ -963,6 +969,7 @@ async function syncPeers(){
     el('online').textContent=(missionMode?'Mission map '+mapNumber+' · '+botCount+' AI · ':'')+active.size+' other '+(active.size===1?'player':'players')+' online';
   }catch{
     missionOnline=false;
+    chat.disconnect('Chat is reconnecting…');
     el('online').textContent=missionMode?'Mission · Solo (multiplayer unavailable)':'Multiplayer unavailable';
   }finally{
     setTimeout(syncPeers,missionMode?850:250);

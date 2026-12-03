@@ -12,7 +12,7 @@ function startServer(){
     require:id=>id==='@vercel/functions'?{getCache:()=>({
       get:async key=>structuredClone(records.get(key)),
       set:async (key,value)=>records.set(key,structuredClone(value))
-    })}:map
+    })}:id==='../lib/simulator-chat.cjs'?require(id):map
   });
   return async (number,options={})=>{
     const id=number.toString(16).padStart(8,'0')+'-1234-1234-1234-123456789012';
@@ -50,4 +50,15 @@ test('AI pilot counts are shared within a map and can be removed',async()=>{
   await send(0,{action:{kind:'bots',change:1}});
   assert.equal((await send(1)).bots,1);
   assert.equal((await send(1,{sequence:2,action:{kind:'bots',change:-1}})).bots,0);
+});
+
+test('Mission chat is delivered inside its map and never to the overflow map',async()=>{
+ const send=startServer();
+ const chat={id:'aa234567-1234-1234-1234-123456789012',text:'Meet at the pad'};
+ assert.equal((await send(0,{chat})).chatAck,chat.id);
+ assert.equal((await send(1)).chat[0].text,chat.text);
+ for(let index=2;index<10;index++)await send(index);
+ const overflow=await send(10);
+ assert.equal(overflow.map,2);
+ assert.equal(overflow.chat.length,0);
 });

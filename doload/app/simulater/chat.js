@@ -1,0 +1,111 @@
+export function setupChat(pilotId, clearControls) {
+  const panel = document.getElementById('chatPanel');
+  const button = document.getElementById('toggleChat');
+  const form = document.getElementById('chatForm');
+  const input = document.getElementById('chatText');
+  const send = document.getElementById('sendChat');
+  const log = document.getElementById('chatLog');
+  const status = document.getElementById('chatStatus');
+  const seen = new Set();
+  const messages = [];
+  let pending = null;
+  let connected = false;
+  let currentRoom;
+  let unread = 0;
+
+  function signal(message) {
+    status.textContent = message;
+    send.disabled = !connected || pending !== null;
+    input.disabled = !connected;
+  }
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    if (open) {
+      unread = 0;
+      button.textContent = 'Chat';
+      (input.disabled ? document.getElementById('closeChat') : input).focus();
+    } else if (!button.closest('[hidden]')) button.focus();
+  }
+
+  button.onclick = () => setOpen(panel.hidden);
+  document.getElementById('closeChat').onclick = () => setOpen(false);
+  panel.addEventListener('focusin', clearControls);
+  panel.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setOpen(false);
+    }
+  });
+  form.onsubmit = event => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!connected || pending || !text) return;
+    pending = {id: crypto.randomUUID(), text};
+    input.value = '';
+    signal('Sending…');
+  };
+  signal('Connecting to multiplayer…');
+
+  function show(message) {
+    const line = document.createElement('li');
+    const author = document.createElement('strong');
+    author.textContent = message.pilotId === pilotId ? 'You: ' : 'Pilot ' + message.pilotId.slice(-4).toUpperCase() + ': ';
+    line.append(author, document.createTextNode(message.text));
+    return line;
+  }
+
+  return {
+    outgoing: () => pending,
+    receive(data, room, sent) {
+      if (room !== currentRoom) {
+        if (currentRoom !== undefined) {
+          seen.clear();
+          messages.length = 0;
+          log.replaceChildren();
+          unread = 0;
+          button.textContent = 'Chat';
+        }
+        currentRoom = room;
+      }
+      connected = true;
+      let changed = false;
+      for (const message of data.chat ?? []) {
+        if (seen.has(message.id)) continue;
+        seen.add(message.id);
+        messages.push(message);
+        changed = true;
+        if (panel.hidden && message.pilotId !== pilotId) unread++;
+      }
+      if (changed) {
+        messages.sort((a, b) => a.sentAt - b.sentAt);
+        if (messages.length > 60) messages.splice(0, messages.length - 60);
+        if (seen.size > 600) {
+          seen.clear();
+          for (const message of messages) seen.add(message.id);
+        }
+        log.replaceChildren(...messages.map(show));
+        log.scrollTop = log.scrollHeight;
+        button.textContent = unread ? 'Chat (' + unread + ')' : 'Chat';
+      }
+      if (sent && pending?.id === sent.id) {
+        if (data.chatAck === sent.id || data.chatError) {
+          pending = null;
+          if (data.chatError && !input.value) input.value = sent.text;
+          signal(data.chatError ?? '');
+          return;
+        }
+      }
+      signal(pending ? 'Sending…' : room === 'normal' ? 'Normal mode chat' : 'Mission map ' + room + ' chat');
+    },
+    disconnect(message) {
+      connected = false;
+      signal(message);
+    },
+    hide() {
+      panel.hidden = true;
+      button.setAttribute('aria-expanded', 'false');
+    }
+  };
+}

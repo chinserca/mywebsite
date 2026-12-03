@@ -1,3 +1,4 @@
+const {recordChat,messagesFrom}=require('../lib/simulator-chat.cjs');
 const {getCache}=require('@vercel/functions');
 const {landingCircle,missionLimit}=require('../simulater/mission-map.js');
 const cache=getCache({namespace:'ac-simulator-mission-v1'});
@@ -6,6 +7,10 @@ const aliveFor=22_000;
 const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const cleanTeam=value=>typeof value==='string'?value.trim().slice(0,24):'';
 let queue=Promise.resolve();
+
+function roomResponse(index, room, now){
+  return {map:index,bots:room.bots,players:room.players.map(({chat,...pilot})=>pilot),chat:messagesFrom(room.players,now)};
+}
 
 async function exchange(input){
   const now=Date.now();
@@ -18,7 +23,7 @@ async function exchange(input){
     const room=stored??{players:[],bots:0};
     room.players=room.players.filter(player=>now-player.seen<aliveFor);
     const existing=room.players.find(player=>player.id===input.id);
-    if(!existing&&input.leave)return {map:index,bots:room.bots,players:room.players};
+    if(!existing&&input.leave)return roomResponse(index,room,now);
     if(!existing&&room.players.length>=roomSize)continue;
 
     if(input.leave){
@@ -35,7 +40,9 @@ async function exchange(input){
           reinforced:input.custom.reinforced===true,motorBoost:input.custom.motorBoost===true
         }:null
       };
-      if(existing&&player.sequence<=existing.sequence)return {map:index,bots:room.bots,players:room.players};
+      if(existing&&player.sequence<=existing.sequence)return roomResponse(index,room,now);
+      const chat=recordChat(existing?.chat,input.chat,player.id,now);
+      player.chat=chat.history;
       const pad=landingCircle(player);
       const action=input.action;
       let message='';
@@ -55,10 +62,12 @@ async function exchange(input){
       room.players=room.players.filter(peer=>peer.id!==player.id);
       room.players.push(player);
       await cache.set(key,room,{ttl:30});
-      return {map:index,bots:room.bots,players:room.players,message};
+      return {
+        ...roomResponse(index,room,now),message,chatAck:chat.ack,chatError:chat.error
+      };
     }
     await cache.set(key,room,{ttl:30});
-    return {map:index,bots:room.bots,players:room.players};
+    return roomResponse(index,room,now);
   }
   return null;
 }
@@ -70,6 +79,7 @@ module.exports=async (req,res)=>{
   res.setHeader('Access-Control-Allow-Headers','Content-Type');
   if(req.method==='OPTIONS')return res.status(204).end();
   if(req.method!=='POST')return res.status(405).json({error:'Use POST'});
+  if(Number(req.headers?.['content-length'])>2048)return res.status(413).json({error:'Request too large'});
   let input;
   try{input=typeof req.body==='string'?JSON.parse(req.body):req.body;}catch{return res.status(400).json({error:'Invalid JSON'});}
   if(!input||!idPattern.test(input.id)||!Number.isSafeInteger(input.sequence)||

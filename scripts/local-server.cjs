@@ -17,7 +17,7 @@ function handler(name){
  const file=path.join(root,'api',name+'.js'),mtime=fs.statSync(file).mtimeMs;
  if(handlers.get(name)?.mtime!==mtime){
   const mod={exports:{}};
-  vm.runInNewContext(fs.readFileSync(file,'utf8'),{module:mod,require(id){if(id==='@vercel/functions')return {getCache};if(id==='../simulater/mission-map.js')return require('../simulater/mission-map.js');throw new Error('Unsupported local service');},Date,Number,JSON,Math,Set,Array,Promise},{filename:file});
+  vm.runInNewContext(fs.readFileSync(file,'utf8'),{module:mod,require(id){if(id==='@vercel/functions')return {getCache};if(id==='../lib/simulator-chat.cjs')return require('../lib/simulator-chat.cjs');if(id==='../simulater/mission-map.js')return require('../simulater/mission-map.js');throw new Error('Unsupported local service');},Date,Number,JSON,Math,Set,Array,Promise},{filename:file});
   handlers.set(name,{mtime,run:mod.exports});
  }
  return handlers.get(name).run;

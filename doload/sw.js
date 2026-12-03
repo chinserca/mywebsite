@@ -1,4 +1,4 @@
-const CACHE='ac-website-offline-d8d35c36e3fe';
+const CACHE='ac-website-offline-2b0025c4e81e';
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{
   const response=await fetch('/doload/offline-files.json',{cache:'no-store'});

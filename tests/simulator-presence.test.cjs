@@ -6,7 +6,7 @@ const vm=require('node:vm');
 function server(){
  const rows=new Map();let writes=0;const mod={exports:{}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../api/simulator-presence.js'),'utf8'),{
-  module:mod,require:()=>({getCache:()=>({get:async key=>rows.get(key),set:async(key,value)=>{rows.set(key,structuredClone(value));writes++}})}),Date,JSON,Number,Math,Set,Array,Promise
+  module:mod,require:id=>id==='../lib/simulator-chat.cjs'?require(id):({getCache:()=>({get:async key=>rows.get(key),set:async(key,value)=>{rows.set(key,structuredClone(value));writes++}})}),Date,JSON,Number,Math,Set,Array,Promise
  });
  return {
   get writes(){return writes},
@@ -67,4 +67,16 @@ test('players remain visible beyond the old city boundary', async () => {
  const peer=(await api.send(observer)).peers[0];
  assert.equal(peer.x,460);
  assert.equal(peer.z,-460);
+});
+
+test('Normal pilots receive chat and retried messages appear only once',async()=>{
+ const api=server();
+ const chat={id:'aa234567-1234-1234-1234-123456789012',text:'  Ready to fly?  '};
+ assert.equal((await api.send({...first,chat})).chatAck,chat.id);
+ assert.equal((await api.send({...first,sequence:2,chat})).chatAck,chat.id);
+ const remote=await api.send(observer);
+ assert.equal(remote.chat.length,1);
+ assert.equal(remote.chat[0].text,'Ready to fly?');
+ assert.equal(remote.chat[0].pilotId,first.id);
+ assert.match((await api.send({...first,sequence:3,chat:{...chat,id:observer.id}})).chatError,/Wait/);
 });
