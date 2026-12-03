@@ -16,7 +16,7 @@ const batteryPacks=[
  {name:'Long-range battery', multiplier:1.65}
 ];
 
-export function setupWorkshop(vehicles,launch,networkId){
+export function setupWorkshop(vehicles,launch,networkId,missionMode=false){
  const dialog=document.querySelector('#workshop');
  const options=dialog.querySelector('#workshopOptions');
  const bench=dialog.querySelector('#workshopBench');
@@ -43,7 +43,7 @@ export function setupWorkshop(vehicles,launch,networkId){
   battery.setAttribute('aria-label','Battery pack');
   const duration=document.createElement('p');
   const originalDrone=()=>!modify&&base.selectedIndex===0
-   ?bases.find(vehicle=>vehicle.name==='DJI Mini 4K')
+   ?(bases.find(vehicle=>vehicle.name==='DJI Mini 4K')??bases[0])
    :bases[base.selectedIndex-(modify?0:1)];
   const ratedSeconds=(index)=>Math.round(originalDrone().batterySeconds*batteryPacks[index].multiplier);
   const formatDuration=(seconds)=>Math.floor(seconds/60)+' min '+seconds%60+' sec';
@@ -69,7 +69,11 @@ export function setupWorkshop(vehicles,launch,networkId){
   status.setAttribute('role','status');
   status.textContent='Select a part and its mount, or drag the part onto its mount.';
   const partsBySlot=new Map();
-  upgrades.forEach((part,index)=>{
+  const parts=missionMode?[...upgrades,
+   {name:'Cargo grapple',apply:{cargo:true},slot:'Mission payload'},
+   {name:'Obstacle scanner',apply:{avoidance:true},slot:'Mission sensors'}
+  ]:upgrades;
+  parts.forEach((part,index)=>{
    if(!partsBySlot.has(part.slot))partsBySlot.set(part.slot,[]);
    partsBySlot.get(part.slot).push(index);
    const tile=document.createElement('button');
@@ -89,12 +93,12 @@ export function setupWorkshop(vehicles,launch,networkId){
    const mount=document.createElement('button');
    const accept=()=>{
     if(!indices.includes(selected)){
-     status.textContent='This mount takes '+indices.map(index=>upgrades[index].name).join(' or ')+'.';
+     status.textContent='This mount takes '+indices.map(index=>parts[index].name).join(' or ')+'.';
      return;
     }
     for(const index of indices)installed.delete(index);
     installed.add(selected);
-    const installedPart=upgrades[selected].name;
+    const installedPart=parts[selected].name;
     mount.textContent=slot+' · '+installedPart;
     status.textContent=installedPart+' installed.';
    };
@@ -112,7 +116,7 @@ export function setupWorkshop(vehicles,launch,networkId){
    const config={...original,modelName:original.name,baseIndex:networkId(original),name:modify?original.name+' Custom':'Workshop Drone'};
    config.batterySeconds=ratedSeconds(battery.selectedIndex);
    if(blank)Object.assign(config,{paint:0x32b8a5,health:85,speed:18,climb:9});
-   for(const index of installed)Object.assign(config,upgrades[index].apply);
+   for(const index of installed)Object.assign(config,parts[index].apply);
    if(config.motorBoost){config.speed+=5;config.climb+=2;}
    if(config.extraClimb)config.climb+=config.extraClimb;
    if(config.responseBoost)config.response*=config.responseBoost;

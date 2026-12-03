@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Air &amp; Road Simulator</title>
-<link rel="stylesheet" href="style.css?v=city-refresh">
+<link rel="stylesheet" href="style.css?v=mission">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -17,7 +17,7 @@
 </section>
 <main id="modePicker" hidden aria-labelledby="modeTitle">
  <h1 id="modeTitle">Air &amp; Road Simulator</h1>
- <div class="mode-buttons"><button id="normalMode" type="button">Normal</button><button type="button" disabled>Coming soon</button></div>
+ <div class="mode-buttons"><button id="normalMode" type="button">Normal</button><button id="missionMode" type="button">Mission</button></div>
 </main>
 <main id="picker" hidden>
  <h1>Air &amp; Road Simulator</h1>
@@ -33,12 +33,32 @@
  <p id="controls"></p>
  <div class="buttons"><button id="camera">View · Chase</button><button id="reset">Reset vehicle</button><button id="course" aria-pressed="false">Start course</button><button id="hover" hidden aria-pressed="false">Hover · Space</button><button id="sound" aria-pressed="false">Sound: Off</button></div>
  <p id="raceStatus" role="status"></p>
+ <section id="missionControls" hidden aria-label="Mission controls">
+   <p id="missionStatus" role="status"></p>
+   <p id="objectiveStatus" role="status"></p>
+   <label>Mission <select id="missionTask"><option value="survey">City survey</option><option value="cargo">Cargo delivery</option></select></label>
+   <button id="startMission">Start mission</button>
+   <div class="buttons">
+     <button id="avoidance" aria-pressed="true">Avoidance: On</button>
+     <button id="teamMenu">Teams</button>
+     <button id="addPilot">Add AI pilot</button>
+     <button id="removePilot">Remove AI pilot</button>
+   </div>
+ </section>
 </section>
 <div id="touch" hidden aria-label="Touch controls">
  <div class="steering"><button data-key="w" aria-label="Forward">↑</button><button data-key="a" aria-label="Left">←</button><button data-key="s" aria-label="Reverse">↓</button><button data-key="d" aria-label="Right">→</button></div>
  <div class="turning" aria-label="Drone turning"><button data-key="arrowleft" aria-label="Turn left">↶</button><button data-key="arrowright" aria-label="Turn right">↷</button></div>
  <div class="altitude"><button id="climb" data-key="arrowup" aria-label="Climb">+</button><button id="descend" data-key="arrowdown" aria-label="Descend">−</button></div>
 </div>
+<dialog id="missionTeams" aria-labelledby="missionTeamsTitle">
+ <h2 id="missionTeamsTitle">Teams</h2>
+ <p id="teamStatus" role="status"></p>
+ <form id="createTeam"><label>Team name <input name="teamName" maxlength="24" required></label> <button>Create team</button></form>
+ <div id="teamPilots"></div>
+ <button id="leaveTeam" type="button">Leave team</button>
+ <button id="closeTeams" type="button">Done</button>
+</dialog>
 <dialog id="workshop" aria-labelledby="workshopTitle">
 <h2 id="workshopTitle">Drone Workshop</h2>
 <div id="workshopOptions"><button id="modifyDrone">Modify a drone</button> <button id="blankDrone">Create a drone</button></div>
@@ -46,6 +66,6 @@
 <button id="closeWorkshop">Back to vehicles</button>
 </dialog>
 <script src="startup.js" defer></script>
-<script type="module" src="simulator.js?v=rotor-audio"></script>
+<script type="module" src="simulator.js?v=mission"></script>
 </body>
 </html>

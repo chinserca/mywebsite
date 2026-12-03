@@ -17,7 +17,7 @@ function handler(name){
  const file=path.join(root,'api',name+'.js'),mtime=fs.statSync(file).mtimeMs;
  if(handlers.get(name)?.mtime!==mtime){
   const mod={exports:{}};
-  vm.runInNewContext(fs.readFileSync(file,'utf8'),{module:mod,require(id){if(id==='@vercel/functions')return {getCache};throw new Error('Unsupported local service');},Date,Number,JSON,Math,Set,Array,Promise},{filename:file});
+  vm.runInNewContext(fs.readFileSync(file,'utf8'),{module:mod,require(id){if(id==='@vercel/functions')return {getCache};if(id==='../simulater/mission-map.js')return require('../simulater/mission-map.js');throw new Error('Unsupported local service');},Date,Number,JSON,Math,Set,Array,Promise},{filename:file});
   handlers.set(name,{mtime,run:mod.exports});
  }
  return handlers.get(name).run;
@@ -29,7 +29,7 @@ const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if(url.pathname.startsWith('/api/')){
    const name=url.pathname.slice(5);
-   if(!['simulator-presence','factory-presence'].includes(name)){res.writeHead(503);res.end('This service is disabled in local playtesting.');return;}
+   if(!['simulator-presence','factory-presence','simulator-mission'].includes(name)){res.writeHead(503);res.end('This service is disabled in local playtesting.');return;}
    let body='';for await(const chunk of req){body+=chunk;if(body.length>2048){res.writeHead(413);res.end();return;}}
    req.body=body;
    res.status=code=>{res.statusCode=code;return res};

@@ -3,13 +3,21 @@ const modes = document.getElementById('modePicker');
 const normal = document.getElementById('normalMode');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-normal.addEventListener('click', () => {
+for(const button of [normal,document.getElementById('missionMode')])button.addEventListener('click', () => {
+  if(button.id==='missionMode'){
+    location.search='?mode=mission';
+    return;
+  }
   modes.hidden = true;
   const picker = document.getElementById('picker');
   picker.hidden = false;
   (picker.querySelector('#vehicles button') ?? picker.querySelector('h1')).focus();
 });
 
+const inMission=new URLSearchParams(location.search).get('mode')==='mission';
+if(inMission){
+  startup.hidden=true;
+}else{
 document.getElementById('bootUser').textContent = 'User detected';
 setTimeout(() => {
   document.getElementById('bootStart').textContent = 'starting simulator…';
@@ -25,3 +33,4 @@ setTimeout(() => {
   }, reducedMotion ? 0 : 850);
 }, 1300);
 modes.inert = true;
+}

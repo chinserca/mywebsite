@@ -1,0 +1,86 @@
+const {getCache}=require('@vercel/functions');
+const {landingCircle,missionLimit}=require('../simulater/mission-map.js');
+const cache=getCache({namespace:'ac-simulator-mission-v1'});
+const roomSize=10;
+const aliveFor=22_000;
+const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const cleanTeam=value=>typeof value==='string'?value.trim().slice(0,24):'';
+let queue=Promise.resolve();
+
+async function exchange(input){
+  const now=Date.now();
+  const preferred=Number.isInteger(input.map)&&input.map>=1&&input.map<=128?input.map:0;
+  const candidates=Array.from({length:128},(_,index)=>index+1);
+  if(preferred){candidates.splice(preferred-1,1);candidates.unshift(preferred);}
+  for(const index of candidates){
+    const key='map-'+index;
+    const stored=await cache.get(key);
+    const room=stored??{players:[],bots:0};
+    room.players=room.players.filter(player=>now-player.seen<aliveFor);
+    const existing=room.players.find(player=>player.id===input.id);
+    if(!existing&&input.leave)return {map:index,bots:room.bots,players:room.players};
+    if(!existing&&room.players.length>=roomSize)continue;
+
+    if(input.leave){
+      room.players=room.players.filter(player=>player.id!==input.id);
+    }else{
+      const player={
+        id:input.id,x:input.x,y:input.y,z:input.z,yaw:input.yaw,
+        vehicle:input.vehicle,grounded:input.grounded===true,
+        sequence:input.sequence,seen:now,team:existing?.team??null,
+        custom:typeof input.custom?.name==='string'?{
+          name:input.custom.name.slice(0,40),
+          paint:Number.isInteger(input.custom.paint)&&input.custom.paint>=0&&input.custom.paint<=0xffffff?input.custom.paint:undefined,
+          bladeGuards:input.custom.bladeGuards===true,fpv:input.custom.fpv===true,
+          reinforced:input.custom.reinforced===true,motorBoost:input.custom.motorBoost===true
+        }:null
+      };
+      if(existing&&player.sequence<=existing.sequence)return {map:index,bots:room.bots,players:room.players};
+      const pad=landingCircle(player);
+      const action=input.action;
+      let message='';
+      if(action?.kind==='create'){
+        const name=cleanTeam(action.name);
+        if(pad<0||!name)message='Land in a circle and enter a team name.';
+        else player.team={id:player.id,name};
+      }else if(action?.kind==='join'){
+        const friend=room.players.find(peer=>peer.id===action.friend&&peer.id!==player.id);
+        if(pad<0||!friend?.team||landingCircle(friend)!==pad)message='Both pilots must be landed in the same circle.';
+        else player.team=friend.team;
+      }else if(action?.kind==='leaveTeam'){
+        player.team=null;
+      }else if(action?.kind==='bots'){
+        if(action.change===1||action.change===-1)room.bots=Math.max(0,Math.min(6,room.bots+action.change));
+      }
+      room.players=room.players.filter(peer=>peer.id!==player.id);
+      room.players.push(player);
+      await cache.set(key,room,{ttl:30});
+      return {map:index,bots:room.bots,players:room.players,message};
+    }
+    await cache.set(key,room,{ttl:30});
+    return {map:index,bots:room.bots,players:room.players};
+  }
+  return null;
+}
+
+module.exports=async (req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('Access-Control-Allow-Origin','*');
+  res.setHeader('Access-Control-Allow-Methods','POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers','Content-Type');
+  if(req.method==='OPTIONS')return res.status(204).end();
+  if(req.method!=='POST')return res.status(405).json({error:'Use POST'});
+  let input;
+  try{input=typeof req.body==='string'?JSON.parse(req.body):req.body;}catch{return res.status(400).json({error:'Invalid JSON'});}
+  if(!input||!idPattern.test(input.id)||!Number.isSafeInteger(input.sequence)||
+     ![input.x,input.y,input.z,input.yaw].every(Number.isFinite)||
+     Math.abs(input.x)>missionLimit||Math.abs(input.z)>missionLimit||
+     input.y<0||input.y>48||Math.abs(input.yaw)>Math.PI||
+     ![8,13,14].includes(input.vehicle))return res.status(400).json({error:'Invalid pilot'});
+  const operation=queue.then(()=>exchange(input));
+  queue=operation.catch(()=>{});
+  try{
+    const result=await operation;
+    return result?res.status(200).json(result):res.status(503).json({error:'No maps available'});
+  }catch{return res.status(503).json({error:'Mission maps unavailable'});}
+};

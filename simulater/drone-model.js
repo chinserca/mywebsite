@@ -2,6 +2,9 @@ import * as THREE from 'three';
 
 // DJI silhouettes follow product photos. Fictional models use real drone classes.
 const designs={
+ 'Sapphire':{body:[.54,.24,.83],span:1.18,reach:.86,blade:.56,duct:.17,color:0x2366d5,camera:'dual',gear:true,cargo:true},
+ 'Kestrel':{body:[.27,.10,.70],span:.87,reach:.86,blade:.56,color:0x933b47,camera:'fpv',frame:true,accent:0xb63e4e},
+ 'Beacon':{body:[.45,.26,.71],span:1.19,reach:.91,blade:.69,color:0xe6a849,camera:'dual',gear:true},
  'DJI Avata 2':{body:[.38,.22,.77],span:.76,reach:.67,blade:.48,duct:.14,color:0x65696b,camera:'fpv'},
  'DJI Mini 4K':{body:[.31,.18,.63],span:.91,reach:.72,blade:.51,color:0xd4d4cf,camera:'single'},
  'DJI Air 3':{body:[.39,.23,.76],span:1.03,reach:.84,blade:.61,color:0x9b9e9c,camera:'dual'},

@@ -71,3 +71,8 @@ h1 { margin: 0; }
 .mode-buttons button:disabled { opacity: .58; cursor: default; }
 @media (prefers-reduced-motion: reduce) { .boot-panel, .opening #bootText { transition: none; } }
 #startup:not(.opening) { background: #030504; }
+
+#missionTeams { color:#e7f5ff; background:#152e42; border:1px solid #5885a7; border-radius:14px; padding:20px; max-width:min(480px,94vw); }
+#missionTeams::backdrop { background:#020a14ad; }
+#createTeam, #teamPilots { margin:12px 0; }
+#teamPilots { display:flex; flex-wrap:wrap; gap:6px; }

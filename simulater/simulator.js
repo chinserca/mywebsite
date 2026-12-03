@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import {missionLimit,missionPads,landingCircle} from './mission-map.js';
+import {createMissionScene} from './mission-scene.js';
 import {blocksMotion, obstacleTop} from './city-collision.js?v=wall-descent';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=city-refresh';
@@ -7,6 +9,7 @@ import {buildDrone} from './drone-model.js?v=city-refresh';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js';
 
 const el = id => document.getElementById(id);
+const missionMode=new URLSearchParams(location.search).get('mode')==='mission';
 const sound=setupSound(el('sound'));
 const vehicleSlots = [
   {name:'Tesla Roadster', kind:'car', paint:0xef4b46, health:160, thrusters:true, speed:35, response:3, description:'Electric sports car · fast on the road'},
@@ -24,7 +27,18 @@ const vehicleSlots = [
   {name:'Horizon Explorer', kind:'drone', batterySeconds:480, paint:0xe3e0cf, health:100, speed:20, climb:9, response:4, description:'Camera drone · stabilized view'},
   null // Retired network ID 13.
 ];
-const vehicles=vehicleSlots.filter(Boolean);
+const missionDrones=[
+  {id:8,name:'Sapphire',kind:'drone',modelName:'Sapphire',paint:0x2366d5,health:500,batterySeconds:540,bladeGuards:true,speed:22,climb:11,response:5,cargo:true,avoidance:true,description:'Cargo grapple · obstacle avoidance'},
+  {id:13,name:'Kestrel',kind:'drone',modelName:'Kestrel',paint:0x933b47,health:160,batterySeconds:300,fpv:true,speed:33,climb:16,response:6,description:'Fast FPV interceptor'},
+  {id:14,name:'Beacon',kind:'drone',modelName:'Beacon',paint:0xe6a849,health:225,batterySeconds:720,windStabilizer:true,speed:18,climb:9,response:4,description:'Long endurance · wind stabilization'}
+];
+if(missionMode)for(const config of missionDrones)vehicleSlots[config.id]=config;
+const vehicles=missionMode?missionDrones:vehicleSlots.filter(Boolean);
+const pilotId=crypto.randomUUID();
+let mission,spawnPad,mapNumber,myTeam=null;
+let missionPlayers=[];
+let missionActions=[];
+let botCount=0,missionOnline=false,avoidanceOn=true,teamMenuSignature='';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9d7f1);
@@ -66,14 +80,16 @@ function mesh(geometry,color,x,y,z,parent=scene) {
 function box(w,h,d,color,x,y,z,parent) {
   return mesh(new THREE.BoxGeometry(w,h,d),color,x,y,z,parent);
 }
-const cityLimit=460;
+const cityLimit=missionMode?missionLimit:460;
 const roadLength=cityLimit*2;
 const ground=box(roadLength+140,.4,roadLength+140,0x687179,0,-.25,0);
 ground.castShadow=false;
 const obstacles=[];
 const roofs=[];
-const avenueXs=Array.from({length:17},(_,index)=>(index-8)*54);
-const streetZs=Array.from({length:15},(_,index)=>(index-7)*63-2);
+const avenueRadius=missionMode?10:8;
+const avenueXs=Array.from({length:avenueRadius*2+1},(_,index)=>(index-avenueRadius)*54);
+const streetRadius=missionMode?9:7;
+const streetZs=Array.from({length:streetRadius*2+1},(_,index)=>(index-streetRadius)*63-2);
 
 const asphalt=material(0x343c46);
 const concrete=material(0xaeb4b8);
@@ -209,6 +225,7 @@ for(let column=0;column<avenueXs.length-1;column++){
     block.receiveShadow=true;
     scene.add(block);
     const plaza=x===-27&&z===29.5;
+    if(missionMode&&missionPads.some(([px,pz])=>Math.abs(px-x)<23&&Math.abs(pz-z)<26))continue;
     const flightCorridor=z===-33.5&&Math.abs(x)<35;
     if(shoppingBlocks.some(block=>block.x===x&&block.z===z)){
       storefront(x-12,z+8,x>0?'Corner Grocery':'Bike Shop',0x772a34);
@@ -276,7 +293,7 @@ mesh(new THREE.RingGeometry(4.8,5.05,48),0xa9ebf7,-26,.14,10).rotation.x=-Math.P
 box(28,.04,22,0x769477,-27,.105,38);
 box(3,.025,22,0xbcb8a4,-27,.14,38);
 const trees=[[-42,18],[-12,18],[-42,40],[-12,40],[-35,46],[-18,46],[-42,-14],[39,-14]];
-for(const {x,z} of parks){
+for(const {x,z} of missionMode?[]:parks){
   box(39,.07,48,0x628358,x,.1,z);
   box(2.5,.02,47,0xc9bba2,x,.15,z);
   box(38,.02,2.5,0xc9bba2,x,.15,z);
@@ -299,6 +316,7 @@ const plantedTrees=[];
 for(const [index,[x,z]] of trees.entries()){
   const scale=.78+(index%5)*.12;
   const radius=2.2*scale;
+  if(missionMode&&missionPads.some(([px,pz])=>Math.hypot(x-px,z-pz)<10))continue;
   if(hasTreeClearance(x,z,radius+.35,obstacles)){
     plantedTrees.push({x,z,scale,index});
     obstacles.push({x,z,radius,height:7.35*scale});
@@ -514,7 +532,12 @@ function resetVehicle(){
   updateHealth();
   speed=0;
   velocity.set(0,0,0);
-  position.set(vehicle.kind==='drone'?-26:0,landed?landingHeight:0,vehicle.kind==='drone'?10:6);
+  mission?.drop(position,yaw);
+  if(missionMode){
+    spawnPad=missionPads[Math.floor(Math.random()*missionPads.length)];
+    position.set(spawnPad[0],landingHeight,spawnPad[1]);
+    el('missionStatus').textContent='Spawned on landing pad '+(missionPads.indexOf(spawnPad)+1)+'.';
+  }else position.set(vehicle.kind==='drone'?-26:0,landed?landingHeight:0,vehicle.kind==='drone'?10:6);
   model.position.copy(position);
   model.rotation.set(0,0,0);
   clearCourse();
@@ -549,6 +572,10 @@ function choose(config){
     : config.thrusters
       ? 'W/S accelerate or reverse · A/D steer · Space lift thrusters · Shift forward boost · C change view'
       : 'W/S accelerate or reverse · A/D steer · Space brake · C change view';
+  el('missionControls').hidden=!missionMode;
+  el('course').hidden=missionMode;
+  el('avoidance').hidden=!config.avoidance;
+  if(missionMode&&config.cargo)el('controls').textContent+=' · Right-click a crate to pick up or drop';
   resetVehicle();
   void sound.startup(config.modelName??config.name);
 }
@@ -567,11 +594,12 @@ const createButton=document.createElement('button');
 createButton.id='createDrone';
 createButton.textContent='Create';
 el('vehicles').append(createButton);
-setupWorkshop(vehicles,choose,config=>vehicleSlots.indexOf(config));
+setupWorkshop(vehicles,choose,config=>vehicleSlots.indexOf(config),missionMode);
 el('garage').onclick=()=>{
   keys.clear();
   clearCourse();
   model.visible=false;
+  mission?.drop(position,yaw);
   vehicle=null;
   el('picker').hidden=false;
   el('garage').hidden=el('hud').hidden=el('touch').hidden=true;
@@ -628,7 +656,7 @@ el('hud').addEventListener('click',event=>{
   if(event.detail>0&&event.target instanceof HTMLButtonElement)event.target.blur();
 });
 addEventListener('keydown',event=>{
-  if(!vehicle||event.ctrlKey||event.metaKey||event.altKey)return;
+  if(!vehicle||el('missionTeams').open||event.ctrlKey||event.metaKey||event.altKey)return;
   const key=event.key.toLowerCase();
   if(key===' '&&event.target instanceof HTMLElement&&event.target.closest('button,a'))return;
   if(key===' '&&vehicle.kind==='drone'){
@@ -762,6 +790,17 @@ function tick(now){
     proposed.copy(position).addScaledVector(velocity,dt).clamp(lowerBound,upperBound);
     if(proposed.x===lowerBound.x&&velocity.x<0||proposed.x===upperBound.x&&velocity.x>0)velocity.x=0;
     if(proposed.z===lowerBound.z&&velocity.z<0||proposed.z===upperBound.z&&velocity.z>0)velocity.z=0;
+    if(missionMode&&vehicle.avoidance&&avoidanceOn&&health&&!collisionFall){
+      const lookAhead=.24;
+      const aheadX=position.x+velocity.x*lookAhead;
+      const aheadZ=position.z+velocity.z*lookAhead;
+      if(blocksMotion(obstacles,position.x,position.z,aheadX,proposed.y,position.z)){
+        proposed.x=position.x;velocity.x=0;
+      }
+      if(blocksMotion(obstacles,proposed.x,position.z,proposed.x,proposed.y,aheadZ)){
+        proposed.z=position.z;velocity.z=0;
+      }
+    }
     const blockedX=proposed.x!==position.x&&blocksMotion(obstacles,position.x,position.z,proposed.x,proposed.y,position.z);
     const nextX=blockedX?position.x:proposed.x;
     const blockedZ=proposed.z!==position.z&&blocksMotion(obstacles,nextX,position.z,nextX,proposed.y,proposed.z);
@@ -817,6 +856,7 @@ function tick(now){
   }else sound.update(null,0,0,0,0,0,false,false);
   sun.target.position.set(position.x,0,position.z);
   sun.position.copy(sunOffset).add(sun.target.position);
+  mission?.update(now,dt,position,yaw);
   placeCamera(dt);
   renderer.render(scene,camera);
   updatePeers(dt);
@@ -829,16 +869,16 @@ addEventListener('resize',()=>{
 });
 requestAnimationFrame(tick);
 
-const playerId=crypto.randomUUID();
+const playerId=pilotId;
 const peers=new Map();
 let presenceSequence=0;
-const presenceUrl=(location.protocol==='file:'?'https://mywebsite-one-beta-41.vercel.app':'')+'/api/simulator-presence';
+const presenceUrl=(location.protocol==='file:'?'https://mywebsite-one-beta-41.vercel.app':'')+(missionMode?'/api/simulator-mission':'/api/simulator-presence');
 addEventListener('pagehide',()=>{
-  if(!navigator.onLine)return;
+  if(!navigator.onLine||(missionMode&&!mapNumber))return;
   // Release the existing slot; the server already accepts vehicle -1 as leaving.
   void fetch(presenceUrl,{
     method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,
-    body:JSON.stringify({id:playerId,sequence:++presenceSequence,vehicle:-1,x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))})
+    body:JSON.stringify({id:playerId,sequence:++presenceSequence,vehicle:missionMode?8:-1,leave:missionMode,map:mapNumber,x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))})
   }).catch(()=>{});
 });
 
@@ -858,16 +898,31 @@ async function syncPeers(){
     setTimeout(syncPeers,2000);
     return;
   }
+  if(missionMode&&!vehicle&&!mapNumber){setTimeout(syncPeers,700);return;}
+  const action=missionActions[0];
   const sendingRun=vehicleRun;
   const canCollide=vehicle?.kind==='drone'&&health>0&&!collisionFall&&performance.now()-lastDroneCrash>6500;
   try{
     const response=await fetch(presenceUrl,{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,grounded:landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??vehicleSlots.indexOf(vehicle),x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
+      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,map:mapNumber,action,grounded:landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??(vehicle?vehicleSlots.indexOf(vehicle):missionMode?8:-1),x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
       signal:AbortSignal.timeout(4500)
     });
     if(!response.ok)throw new Error('Connection unavailable');
-    const {peers:players,collision}=await response.json();
+    const result=await response.json();
+    const players=missionMode?result.players.filter(player=>player.id!==playerId):result.peers;
+    const {collision}=result;
+    if(missionMode){
+      missionOnline=true;
+      mapNumber=result.map;
+      if(action)missionActions.shift();
+      missionPlayers=players;
+      myTeam=result.players.find(player=>player.id===playerId)?.team??null;
+      botCount=result.bots;
+      mission.setBots(botCount,missionDrones[2]);
+      if(result.message)el('missionStatus').textContent=result.message;
+      if(el('missionTeams').open)renderTeams();
+    }
     if(collision&&canCollide&&vehicle&&vehicleRun===sendingRun&&health>0){
       const now=performance.now();
       lastDroneCrash=now;
@@ -900,15 +955,17 @@ async function syncPeers(){
         peer.model.position.set(player.x,player.y,player.z);
         peers.set(player.id,peer);
       }
+      if(missionMode)peer.label.textContent=config.name+(player.team?' · '+player.team.name:'');
       receiveSnapshot(peer,player,performance.now());
       peer.grounded=player.grounded??player.y<=landingHeight+.1;
     }
     for(const [id,peer] of peers)if(!active.has(id))removePeer(id,peer);
-    el('online').textContent=active.size+' other '+(active.size===1?'player':'players')+' online';
+    el('online').textContent=(missionMode?'Mission map '+mapNumber+' · '+botCount+' AI · ':'')+active.size+' other '+(active.size===1?'player':'players')+' online';
   }catch{
-    el('online').textContent='Multiplayer unavailable';
+    missionOnline=false;
+    el('online').textContent=missionMode?'Mission · Solo (multiplayer unavailable)':'Multiplayer unavailable';
   }finally{
-    setTimeout(syncPeers,250);
+    setTimeout(syncPeers,missionMode?850:250);
   }
 }
 const labelPosition=new THREE.Vector3();
@@ -926,5 +983,65 @@ function updatePeers(dt){
     peer.label.style.left=(labelPosition.x+1)*50+'%';
     peer.label.style.top=(1-labelPosition.y)*50+'%';
   }
+}
+function renderTeams(){
+  const pad=landingCircle({...position,grounded:landed});
+  const nearby=missionPlayers.filter(player=>pad>=0&&landingCircle(player)===pad&&player.team);
+  const message=pad<0?'Land in a blue circle to create or join a team.'
+    :myTeam?'Your team: '+myTeam.name:'Land with a teammate here, or create your own team.';
+  el('teamStatus').textContent=message;
+  el('leaveTeam').hidden=!myTeam;
+  el('createTeam').hidden=pad<0;
+  const signature=JSON.stringify(nearby.map(({id,team})=>[id,team.name]));
+  if(signature===teamMenuSignature)return;
+  teamMenuSignature=signature;
+  el('teamPilots').replaceChildren(...nearby.map(player=>{
+    const button=document.createElement('button');
+    button.textContent='Join '+player.team.name+' · Pilot '+player.id.slice(0,4);
+    button.onclick=()=>missionActions.push({kind:'join',friend:player.id});
+    return button;
+  }));
+}
+
+if(missionMode){
+  document.querySelector('#picker h1').textContent='Mission drones';
+  mission=createMissionScene({scene,mesh,box,camera,canvas:renderer.domElement,createModel,obstacles,blocksMotion,
+    onStatus:message=>{el('missionStatus').textContent=message;}});
+  renderer.domElement.addEventListener('contextmenu',event=>{
+    event.preventDefault();
+    if(vehicle?.cargo&&health)mission.pickup(event,position,yaw);
+  });
+  el('avoidance').onclick=()=>{
+    avoidanceOn=!avoidanceOn;
+    el('avoidance').textContent='Avoidance: '+(avoidanceOn?'On':'Off');
+    el('avoidance').setAttribute('aria-pressed',String(avoidanceOn));
+  };
+  el('teamMenu').onclick=()=>{keys.clear();renderTeams();el('missionTeams').showModal();};
+  el('closeTeams').onclick=()=>el('missionTeams').close();
+  el('leaveTeam').onclick=()=>missionActions.push({kind:'leaveTeam'});
+  el('createTeam').onsubmit=event=>{
+    event.preventDefault();
+    if(!missionOnline){el('teamStatus').textContent='Team play requires a multiplayer connection.';return;}
+    missionActions.push({kind:'create',name:new FormData(event.target).get('teamName')});
+  };
+  function changeBots(change){
+    if(missionOnline)missionActions.push({kind:'bots',change});
+    else{
+      botCount=Math.max(0,Math.min(6,botCount+change));
+      mission.setBots(botCount,missionDrones[2]);
+    }
+    el('missionStatus').textContent=change>0?'Adding an AI pilot.':'Removing an AI pilot.';
+  }
+  el('startMission').onclick=()=>{
+    const kind=el('missionTask').value;
+    if(kind==='cargo'&&!vehicle?.cargo){
+      el('objectiveStatus').textContent='Choose Sapphire or install a cargo grapple in the workshop.';
+      return;
+    }
+    mission.begin(kind,position);
+  };
+  el('addPilot').onclick=()=>changeBots(1);
+  el('removePilot').onclick=()=>changeBots(-1);
+  choose(missionDrones[0]);
 }
 void syncPeers();
