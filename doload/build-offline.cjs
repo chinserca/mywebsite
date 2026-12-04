@@ -4,8 +4,12 @@ const os=require('node:os');
 const crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process');
 const esbuild=require('esbuild');
-const {zipSync}=require('fflate');
+const {Uint8ArrayReader,Uint8ArrayWriter,ZipWriter}=require('@zip.js/zip.js');
 const root=path.resolve(__dirname,'..');
+const passwordFile=path.join(root,'.env.download');
+if(fs.existsSync(passwordFile))process.loadEnvFile(passwordFile);
+const archivePassword=process.env.AC_OFFLINE_ZIP_PASSWORD;
+if(!archivePassword)throw new Error('Set AC_OFFLINE_ZIP_PASSWORD in the environment or .env.download to build the protected ZIP.');
 const site='https://mywebsite-one-beta-41.vercel.app';
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'ac-offline-'));
 const source=path.join(temp,'source');
@@ -110,9 +114,12 @@ async function main(){
  }
 
  const appFiles=fs.readdirSync(output,{recursive:true}).filter(file=>fs.statSync(path.join(output,file)).isFile()).sort();
- const archive={};
- for(const file of appFiles)archive['AC Website/'+file]=new Uint8Array(fs.readFileSync(path.join(output,file)));
- write('ac-website-offline.zip',zipSync(archive,{level:6}),__dirname);
+ const archive=new ZipWriter(new Uint8ArrayWriter(),{password:archivePassword,encryptionStrength:3,level:6});
+ for(const file of appFiles){
+  const contents=new Uint8ArrayReader(fs.readFileSync(path.join(output,file)));
+  await archive.add('AC Website/'+file,contents);
+ }
+ write('ac-website-offline.zip',await archive.close(),__dirname);
  const paths=appFiles.map(file=>'/doload/app/'+file.split('/').map(encodeURIComponent).join('/'));
  write('offline-files.json',JSON.stringify(paths),__dirname);
  const digest=crypto.createHash('sha256');
