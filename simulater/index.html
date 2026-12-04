@@ -36,7 +36,13 @@
  <section id="missionControls" hidden aria-label="Mission controls">
    <p id="missionStatus" role="status"></p>
    <p id="objectiveStatus" role="status"></p>
-   <label>Mission <select id="missionTask"><option value="survey">City survey</option><option value="cargo">Cargo delivery</option></select></label>
+   <label>Mission <select id="missionTask">
+     <option value="survey">City survey</option>
+     <option value="cargo">Cargo delivery</option>
+     <option value="sprint">Skyline sprint</option>
+     <option value="relay">Signal relay</option>
+     <option value="rescue">Rescue landing</option>
+   </select></label>
    <button id="startMission">Start mission</button>
    <div class="buttons">
      <button id="avoidance" aria-pressed="true">Avoidance: On</button>
@@ -75,6 +81,6 @@
 <button id="closeWorkshop">Back to vehicles</button>
 </dialog>
 <script src="startup.js" defer></script>
-<script type="module" src="simulator.js?v=chat"></script>
+<script type="module" src="simulator.js?v=recorded-rotors"></script>
 </body>
 </html>

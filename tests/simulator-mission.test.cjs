@@ -4,6 +4,38 @@ const {readFileSync}=require('node:fs');
 const {runInNewContext}=require('node:vm');
 const map=require('../simulater/mission-map.js');
 
+test('sprint clock starts after the first gate and rejects a late finish',()=>{
+  const objective={kind:'sprint',checkpoints:[[0,12,0],[0,22,10]],index:0,remaining:45};
+  assert.equal(map.advanceMission(objective,{x:0,y:0,z:0},50),undefined);
+  assert.equal(objective.remaining,45);
+  map.advanceMission(objective,{x:0,y:12,z:0},.05);
+  assert.equal(objective.index,1);
+  assert.equal(map.advanceMission(objective,{x:0,y:22,z:10},44),'complete');
+  Object.assign(objective,{index:1,remaining:1});
+  assert.equal(map.advanceMission(objective,{x:0,y:22,z:10},1),'expired');
+});
+
+test('relay requires continuous locked hover at each of its stations',()=>{
+  const objective={kind:'relay',checkpoints:[[0,16,0],[0,25,10]],index:0,hold:0};
+  const pilot={x:0,y:16,z:0,hovering:true,grounded:false};
+  map.advanceMission(objective,pilot,4);
+  map.advanceMission(objective,{...pilot,hovering:false},1);
+  assert.equal(objective.hold,0);
+  map.advanceMission(objective,pilot,map.signalHoldSeconds);
+  assert.equal(objective.index,1);
+  assert.equal(map.advanceMission(objective,{...pilot,y:25,z:10},map.signalHoldSeconds),'complete');
+});
+
+test('rescue requires landing inside the assigned circle at street level',()=>{
+  const [x,z]=map.missionPads[0];
+  const objective={kind:'rescue',checkpoints:[[x,.2,z]],index:0,hold:0};
+  const pilot={x,y:.42,z,grounded:true};
+  assert.equal(map.advanceMission(objective,{...pilot,y:12},3),undefined);
+  assert.equal(map.advanceMission(objective,{...pilot,grounded:false},3),undefined);
+  assert.equal(map.advanceMission(objective,{...pilot,x:x+6},3),undefined);
+  assert.equal(map.advanceMission(objective,pilot,map.rescueHoldSeconds),'complete');
+});
+
 function startServer(){
   const records=new Map();
   const module={exports:null};
@@ -61,4 +93,19 @@ test('Mission chat is delivered inside its map and never to the overflow map',as
  const overflow=await send(10);
  assert.equal(overflow.map,2);
  assert.equal(overflow.chat.length,0);
+});
+
+test('patrol pilots reply once to addressed chat and share the reply in the map',async()=>{
+  const send=startServer();
+  await send(0,{action:{kind:'bots',change:1}});
+  const chat={id:'ab234567-1234-1234-1234-123456789012',text:'@AI how do I recharge my battery?'};
+  const first=await send(1,{chat});
+  assert.equal(first.chatAck,chat.id);
+  assert.deepEqual(Array.from(first.chat,message=>message.id),[chat.id,'bot:'+chat.id]);
+  assert.equal(first.chat[1].bot,1);
+  assert.match(first.chat[1].text,/Land somewhere clear/);
+  assert.equal((await send(0,{sequence:2})).chat[1].text,first.chat[1].text);
+  assert.equal((await send(1,{sequence:2,chat})).chat.filter(message=>message.bot).length,1);
+  const pilotChat={id:'ab234567-1234-1234-1234-123456789013',text:'Hi, meet me at the pad'};
+  assert.equal((await send(0,{sequence:3,chat:pilotChat})).chat.filter(message=>message.bot).length,1);
 });

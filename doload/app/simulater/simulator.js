@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import {setupChat} from './chat.js';
-import {missionLimit,missionPads,landingCircle} from './mission-map.js';
-import {createMissionScene} from './mission-scene.js';
+import {setupChat} from './chat.js?v=bot-chat';
+import {missionLimit,missionPads,landingCircle} from './mission-map.js?v=city-missions';
+import {createMissionScene} from './mission-scene.js?v=city-missions';
 import {blocksMotion, obstacleTop} from './city-collision.js?v=wall-descent';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=city-refresh';
-import {setupSound} from './sound.js?v=rotor-audio';
+import {setupSound} from './sound.js?v=recorded-rotors';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js';
 
@@ -534,6 +534,7 @@ function resetVehicle(){
   updateHealth();
   speed=0;
   velocity.set(0,0,0);
+  mission?.cancel();
   mission?.drop(position,yaw);
   if(missionMode){
     spawnPad=missionPads[Math.floor(Math.random()*missionPads.length)];
@@ -628,6 +629,7 @@ function damage(amount,now){
     keys.clear();
     speed=0;
     clearCourse();
+    mission?.cancel();
     el('raceStatus').textContent='Vehicle wrecked. Select Reset vehicle to repair it.';
   }else{
     el('raceStatus').textContent='Impact · '+Math.ceil(amount)+' damage';
@@ -843,7 +845,8 @@ function tick(now){
       el('batteryValue').textContent=Math.ceil(battery)+'%'+(health&&emergencyLanding&&!landed?' · Emergency descent':health&&landed&&battery<100?' · Charging':'');
     }
     const groundSpeed=Math.hypot(velocity.x,velocity.z);
-    sound.update(vehicle,groundSpeed,velocity.y,wind.length(),keys.has('w')||keys.has('s'),Number(!!lift)+Number(!!boost),health>0&&(!drone||!landed&&!collisionFall),firstPerson);
+    const rotorSteer=drone&&!hovering?direction('arrowright','arrowleft'):0;
+    sound.update(vehicle,groundSpeed,velocity.y,wind.length(),keys.has('w')||keys.has('s'),Number(!!lift)+Number(!!boost),health>0&&(!drone||!landed&&!collisionFall),firstPerson,rotorSteer);
     const kmh=Math.round(groundSpeed*3.6);
     el('telemetry').textContent=kmh+' km/h'+(drone||vehicle.thrusters?' · Altitude '+position.y.toFixed(1)+' m'+(drone&&!health?(wreckLanded?' · Crashed':' · Falling'):landed?' · Landed':hovering?' · Hover locked':''):'');
     if(raceStart!==null&&position.distanceTo(marker.position)<4){
@@ -859,8 +862,8 @@ function tick(now){
   }else sound.update(null,0,0,0,0,0,false,false);
   sun.target.position.set(position.x,0,position.z);
   sun.position.copy(sunOffset).add(sun.target.position);
-  mission?.update(now,dt,position,yaw);
   placeCamera(dt);
+  mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
   renderer.render(scene,camera);
   updatePeers(dt);
   requestAnimationFrame(tick);
@@ -1041,11 +1044,15 @@ if(missionMode){
   }
   el('startMission').onclick=()=>{
     const kind=el('missionTask').value;
+    if(!health||collisionFall){
+      el('objectiveStatus').textContent='Reset your vehicle before starting a mission.';
+      return;
+    }
     if(kind==='cargo'&&!vehicle?.cargo){
       el('objectiveStatus').textContent='Choose Sapphire or install a cargo grapple in the workshop.';
       return;
     }
-    mission.begin(kind,position);
+    mission.begin(kind,position,vehicle.speed);
   };
   el('addPilot').onclick=()=>changeBots(1);
   el('removePilot').onclick=()=>changeBots(-1);

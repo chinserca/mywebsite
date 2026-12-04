@@ -1,4 +1,4 @@
-const {recordChat,messagesFrom}=require('../lib/simulator-chat.cjs');
+const {recordChat,messagesFrom,botReply}=require('../lib/simulator-chat.cjs');
 const {getCache}=require('@vercel/functions');
 const {landingCircle,missionLimit}=require('../simulater/mission-map.js');
 const cache=getCache({namespace:'ac-simulator-mission-v1'});
@@ -9,7 +9,8 @@ const cleanTeam=value=>typeof value==='string'?value.trim().slice(0,24):'';
 let queue=Promise.resolve();
 
 function roomResponse(index, room, now){
-  return {map:index,bots:room.bots,players:room.players.map(({chat,...pilot})=>pilot),chat:messagesFrom(room.players,now)};
+  const chat=messagesFrom([...room.players,{chat:room.botChat}],now);
+  return {map:index,bots:room.bots,players:room.players.map(({chat,...pilot})=>pilot),chat};
 }
 
 async function exchange(input){
@@ -61,6 +62,8 @@ async function exchange(input){
       }
       room.players=room.players.filter(peer=>peer.id!==player.id);
       room.players.push(player);
+      const reply=botReply(chat.message,room.bots,room.players.length,now);
+      if(reply)room.botChat=[...(room.botChat??[]).slice(-11),reply];
       await cache.set(key,room,{ttl:30});
       return {
         ...roomResponse(index,room,now),message,chatAck:chat.ack,chatError:chat.error

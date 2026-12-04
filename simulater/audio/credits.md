@@ -1,0 +1,1 @@
+The propeller loop uses [Sadiquecat’s DJI Mavic Mini 2 hover recording](https://freesound.org/people/Sadiquecat/sounds/683298/), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The game uses a short excerpt, converted to mono, filtered, and crossfaded into a loop.

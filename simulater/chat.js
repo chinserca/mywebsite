@@ -51,7 +51,8 @@ export function setupChat(pilotId, clearControls) {
   function show(message) {
     const line = document.createElement('li');
     const author = document.createElement('strong');
-    author.textContent = message.pilotId === pilotId ? 'You: ' : 'Pilot ' + message.pilotId.slice(-4).toUpperCase() + ': ';
+    author.textContent = message.bot ? `Beacon ${message.bot} (AI): `
+      : message.pilotId === pilotId ? 'You: ' : 'Pilot ' + message.pilotId.slice(-4).toUpperCase() + ': ';
     line.append(author, document.createTextNode(message.text));
     return line;
   }
@@ -70,6 +71,7 @@ export function setupChat(pilotId, clearControls) {
         currentRoom = room;
       }
       connected = true;
+      input.placeholder = data.bots > 0 ? 'Message your map or @AI' : 'Message your map';
       let changed = false;
       for (const message of data.chat ?? []) {
         if (seen.has(message.id)) continue;

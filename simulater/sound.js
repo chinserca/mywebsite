@@ -1,4 +1,4 @@
-// Blade-pass frequencies and startup sweeps are modeled in the browser.
+// Startup sweeps and blade-pass tones supplement a recorded propeller loop.
 const droneAudio = {
   'DJI Avata 2': {hover: 320, load: 175, edge: .43, boot: [510, 690, 910]},
   'DJI Mini 4K': {hover: 178, load: 106, edge: .22, boot: [480, 670, 830]},
@@ -11,7 +11,8 @@ const rotorOffsets = [-.032, -.011, .014, .031];
 
 export function setupSound(button){
   let context, master, motor, harmonics, motorGain, air, airGain, noise;
-  let rotorGain, rotorFilter, rotorWave, startupGain;
+  let rotorGain, rotorFilter, rotorWave, startupGain, propWash, propWashGain;
+  let recordedRotor, recordedRotorGain, rotorLoad;
   const rotors=[];
   let enabled=false, explicitlyMuted=false, startupSelection=0;
 
@@ -45,6 +46,7 @@ export function setupSound(button){
     for(const offset of rotorOffsets){
       const rotor=context.createOscillator();
       rotor.setPeriodicWave(rotorWave);
+      rotor.frequency.value=85;
       rotor.connect(rotorGain);
       rotor.start();
       rotors.push({rotor,offset});
@@ -64,6 +66,12 @@ export function setupSound(button){
     airGain=context.createGain();
     airGain.gain.value=0;
     airflow.connect(air).connect(airGain).connect(master);
+    propWash=context.createBiquadFilter();
+    propWash.type='bandpass';
+    propWash.Q.value=.85;
+    propWashGain=context.createGain();
+    propWashGain.gain.value=0;
+    airflow.connect(propWash).connect(propWashGain).connect(master);
     airflow.start();
   }
 
@@ -72,12 +80,32 @@ export function setupSound(button){
     master.gain.setTargetAtTime(enabled&&!document.hidden?.42:0,context.currentTime,.025);
     startupGain.gain.setTargetAtTime(explicitlyMuted||document.hidden?0:1,context.currentTime,.015);
   }
+
+  async function loadRecordedRotor(){
+    try{
+      const response=await fetch('./audio/rotor-hover.wav');
+      if(!response.ok)return;
+      const buffer=await context.decodeAudioData(await response.arrayBuffer());
+      const source=context.createBufferSource();
+      source.buffer=buffer;
+      source.loop=true;
+      const gain=context.createGain();
+      gain.gain.value=0;
+      source.connect(gain).connect(master);
+      source.start();
+      recordedRotor=source;
+      recordedRotorGain=gain;
+    }catch{
+      // Synthesized rotors are still available if the recording cannot load.
+    }
+  }
   button.onclick=async()=>{
     if(!enabled){
       button.disabled=true;
       try{
         if(!context)initialize();
         await context.resume();
+        rotorLoad??=loadRecordedRotor();
       }catch{
         button.textContent='Sound unavailable';
         return;
@@ -121,7 +149,7 @@ export function setupSound(button){
         tone.stop(end+.005);
       });
     },
-    update(vehicle,speed,climb,wind,throttle,thrust,running,firstPerson){
+    update(vehicle,speed,climb,wind,throttle,thrust,running,firstPerson,steering=0){
       if(!enabled)return;
       const now=context.currentTime;
       const drone=vehicle?.kind==='drone';
@@ -132,20 +160,33 @@ export function setupSound(button){
       harmonics.frequency.setTargetAtTime(pitch*(drone?4:electric?3:2),now,.08);
       const drive=electric?.008+load*.028+thrust*.012:.033+load*.047+throttle*.015;
       motorGain.gain.setTargetAtTime(running&&!drone?drive*(firstPerson?1.25:1):0,now,.08);
-      rotorGain.gain.setTargetAtTime(drone&&running?(.035+load*.024)*(firstPerson?1.18:1):0,now,.065);
+      const powered=drone&&running;
+      const spinTime=powered?.15:.21;
       if(drone){
         const modelName=vehicle.modelName??vehicle.name;
         const profile=Object.hasOwn(droneAudio,modelName)?droneAudio[modelName]:fallbackDrone;
         const lift=Math.max(-.16,Math.min(.48,climb/22));
-        const bladePass=profile.hover*(1+lift)+profile.load*load;
+        const bladePass=powered?profile.hover*(1+lift)+profile.load*load:85;
         for(const [index,{rotor,offset}] of rotors.entries()){
           const flutter=Math.sin(now*8+index*1.8)*.008;
-          rotor.frequency.setTargetAtTime(bladePass*(1+offset+flutter),now,.06);
+          const yawLoad=steering*(index%2===0?.075:-.075);
+          rotor.frequency.setTargetAtTime(bladePass*(1+offset+flutter+yawLoad),now,spinTime);
         }
         rotorFilter.frequency.setTargetAtTime(bladePass*(3.2+profile.edge*6),now,.08);
+        propWash.frequency.setTargetAtTime(bladePass*(4+profile.edge*2),now,.1);
+        if(recordedRotor){
+          const rate=powered?Math.max(.65,Math.min(2.3,bladePass/178+Math.abs(steering)*.05)):.58;
+          recordedRotor.playbackRate.setTargetAtTime(rate,now,spinTime);
+        }
       }
-      air.frequency.setTargetAtTime(240+speed*19+thrust*350,now,.1);
-      airGain.gain.setTargetAtTime(vehicle?Math.min(.22,speed*.003+wind*.006+thrust*.055):0,now,.1);
+      const perspective=firstPerson?1.18:1;
+      const syntheticMix=recordedRotor?.36:1;
+      rotorGain.gain.setTargetAtTime(powered?(.032+load*.021)*perspective*syntheticMix:0,now,spinTime);
+      recordedRotorGain?.gain.setTargetAtTime(powered?(.35+load*.18)*perspective:0,now,spinTime);
+      propWashGain.gain.setTargetAtTime(powered?(.016+load*.032+Math.max(0,climb)*.002)*(firstPerson?1.3:1):0,now,spinTime);
+      const airflowSpeed=Math.hypot(speed,climb)+wind*.45;
+      air.frequency.setTargetAtTime(190+airflowSpeed*32+thrust*350,now,.15);
+      airGain.gain.setTargetAtTime(vehicle?Math.min(.22,airflowSpeed*(firstPerson?.005:.003)+thrust*.055):0,now,.15);
     },
     impact(amount){
       if(!enabled||document.hidden)return;
