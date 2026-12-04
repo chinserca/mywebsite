@@ -7,7 +7,7 @@ self.addEventListener('install',event=>{
   const cache=await caches.open(CACHE);
   // Sequential groups keep the offline download from flooding the connection.
   for(let i=0;i<files.length;i+=8)await cache.addAll(files.slice(i,i+8).map(url=>new Request(url,{cache:'reload'})));
-  await cache.addAll(['/doload/manifest.webmanifest','/doload/icon-192.png','/doload/icon-512.png','/doload/install.js','/doload/update.js']);
+  await cache.addAll(['/doload/icon-192.png','/doload/icon-512.png','/doload/install.js','/doload/update.js']);
   await self.skipWaiting();
  })());
 });

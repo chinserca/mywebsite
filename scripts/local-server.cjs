@@ -29,12 +29,13 @@ const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if(url.pathname.startsWith('/api/')){
    const name=url.pathname.slice(5);
-   if(!['simulator-presence','factory-presence','simulator-mission'].includes(name)){res.writeHead(503);res.end('This service is disabled in local playtesting.');return;}
+   if(!['simulator-presence','factory-presence','simulator-mission','ac-install'].includes(name)){res.writeHead(503);res.end('This service is disabled in local playtesting.');return;}
    let body='';for await(const chunk of req){body+=chunk;if(body.length>2048){res.writeHead(413);res.end();return;}}
    req.body=body;
    res.status=code=>{res.statusCode=code;return res};
    res.json=value=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));return res};
-   await handler(name)(req,res);return;
+   const run=name==='ac-install'?require('../api/ac-install.js'):handler(name);
+   await run(req,res);return;
   }
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);res.end();return;}
   const name=decodeURIComponent(url.pathname),file=path.resolve(root,'.'+(name.endsWith('/')?name+'index.html':name));

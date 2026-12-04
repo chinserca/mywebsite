@@ -7,3 +7,4 @@ header{display:flex;justify-content:space-between;align-items:center;padding:28p
 @media(max-width:700px){header,main,footer{width:calc(100% - 32px)}.hero{grid-template-columns:1fr;gap:32px;padding:44px 0}h1{letter-spacing:-3px}.art{max-width:400px}.steps{grid-template-columns:1fr;gap:16px}.connection{padding:26px}.download{width:100%}}
 
 .install{display:block;margin-top:14px;padding:12px 18px;border:1px solid #183e32;border-radius:8px;background:transparent;color:#183e32;font:600 15px system-ui;cursor:pointer}[hidden]{display:none!important}
+.install-unlock{display:grid;gap:8px;max-width:280px;margin-top:14px}.install-unlock input{width:100%;padding:10px;border:1px solid #62746b;border-radius:8px;font:inherit}.install-unlock .install{margin-top:0;justify-self:start}

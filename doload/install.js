@@ -1,30 +1,77 @@
-let installPrompt;
 const installButton=document.getElementById('installApp');
+const unlockForm=document.getElementById('installUnlock');
+const passwordInput=document.getElementById('installPassword');
+const unlockButton=unlockForm.querySelector('button');
 const status=document.getElementById('installStatus');
-const offlineReady=()=>{
- if(status)status.textContent='The whole app is saved for offline use. You can also download a ZIP copy.';
-};
-if('serviceWorker' in navigator&&location.protocol!=='file:'){
- navigator.serviceWorker.register('/doload/sw.js').then(()=>navigator.serviceWorker.ready).then(offlineReady).catch(()=>{
-  if(status)status.textContent='You can still download the ZIP and open index.html to play offline.';
- });
-}
+const endpoint='/api/ac-install';
+let installPrompt,unlocked=false;
+
 window.addEventListener('beforeinstallprompt',event=>{
  event.preventDefault();
  installPrompt=event;
- if(installButton)installButton.hidden=false;
 });
-if(installButton)installButton.onclick=async()=>{
- if(!installPrompt)return;
- await installPrompt.prompt();
- const choice=await installPrompt.userChoice;
- if(choice.outcome==='accepted'&&status)status.textContent='AC is installed. Keep this page open while the offline files finish downloading.';
+
+installButton.onclick=async()=>{
+ if(!unlocked){
+  unlockForm.hidden=!unlockForm.hidden;
+  installButton.setAttribute('aria-expanded',String(!unlockForm.hidden));
+  if(!unlockForm.hidden)passwordInput.focus();
+  return;
+ }
+ if(!installPrompt){
+  status.textContent='Open your browser menu and choose Install app or Add to Dock.';
+  return;
+ }
+ const prompt=installPrompt;
  installPrompt=null;
- installButton.hidden=true;
+ installButton.disabled=true;
+ try{
+  await prompt.prompt();
+  const choice=await prompt.userChoice;
+  if(choice.outcome==='accepted')installButton.hidden=true;
+  else status.textContent='Installation canceled. You can still install from your browser menu.';
+ }catch{
+  status.textContent='Use the Install app or Add to Dock option in your browser menu.';
+ }finally{installButton.disabled=false;}
 };
+
+unlockForm.onsubmit=async event=>{
+ event.preventDefault();
+ if(unlocked||unlockButton.disabled)return;
+ unlockButton.disabled=true;
+ status.textContent='Checking password…';
+ try{
+  const response=await fetch(endpoint,{
+   method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({password:passwordInput.value})
+  });
+  passwordInput.value='';
+  if(!response.ok){
+   status.textContent=response.status===401?'Incorrect install password.':'App installation is unavailable. Try again.';
+   passwordInput.focus();
+   return;
+  }
+  unlocked=true;
+  unlockForm.hidden=true;
+  installButton.textContent='Install now';
+  installButton.setAttribute('aria-expanded','false');
+  const manifest=document.createElement('link');
+  manifest.rel='manifest';
+  manifest.href=endpoint;
+  manifest.crossOrigin='use-credentials';
+  document.head.append(manifest);
+  status.textContent='Unlocked. Select Install now to continue.';
+  if('serviceWorker' in navigator){
+   navigator.serviceWorker.register('/doload/sw.js').catch(()=>{
+    status.textContent='Offline setup is unavailable. You can still download the ZIP.';
+   });
+  }
+ }catch{
+  status.textContent='Could not check the password. Connect to the internet and try again.';
+ }finally{unlockButton.disabled=false;}
+};
+
 window.addEventListener('appinstalled',()=>{
- if(status)status.textContent='AC is installed on your computer.';
-});
-navigator.serviceWorker?.addEventListener('message',event=>{
- if(event.data==='offline-ready')offlineReady();
+ installButton.hidden=true;
+ status.textContent='AC is installed. Keep this page open while its offline files finish downloading.';
 });

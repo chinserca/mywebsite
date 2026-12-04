@@ -5,7 +5,7 @@
  <meta name="viewport" content="width=device-width,initial-scale=1">
  <title>Download Game · AC</title>
  <link rel="stylesheet" href="style.css">
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#183e32"><script defer src="install.js"></script><script defer src="update.js"></script></head>
+<meta name="theme-color" content="#183e32"><script defer src="install.js?v=password"></script></head>
 <body>
  <header><a href="../index.html" class="brand">AC</a><a href="../simulater/index.html">Play online ↗</a></header>
  <main>
@@ -16,7 +16,13 @@
     <p class="intro">Keep the whole AC website on your computer, including its games, HawkTech3D and ShapeLab. Open the pages and play the included games offline.</p>
     <a class="download" href="ac-website-offline.zip" download>↓ Download Website App <span>Password-protected ZIP · Windows, macOS &amp; Linux</span></a>
     <p><a href="app/index.html">Open the saved website app ↗</a></p>
-    <button class="install" id="installApp" hidden>Install AC app</button><p id="installStatus" class="note" role="status">Unzip and open index.html in your desktop browser, or use your browser’s Install app / Add to Dock option on this page.</p>
+    <button class="install" id="installApp" type="button" aria-controls="installUnlock" aria-expanded="false">Install AC app</button>
+    <form class="install-unlock" id="installUnlock" hidden>
+     <label for="installPassword">Install password</label>
+     <input id="installPassword" type="password" maxlength="256" required>
+     <button class="install" type="submit">Unlock install</button>
+    </form>
+    <p id="installStatus" class="note" role="status">Enter the password to install the offline app.</p>
    </div>
    <div class="art"><img src="../simulater/cover.svg" alt="A drone and sports car from Air &amp; Road Simulator"></div>
   </section>
