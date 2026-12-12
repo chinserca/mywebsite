@@ -26,3 +26,13 @@ test('descending beside a wall permits parallel movement inside its clearance ma
   assert.equal(blocksMotion([wall], 4.7, 0, 4.7, 19, 1), false);
   assert.equal(blocksMotion([wall], 4.7, 0, 3.9, 19, 1), true);
 });
+
+test('a drone can enter a real doorway while the facade and lintel remain solid', () => {
+  const {entranceWalls}=require('../simulater/city-collision.js');
+  const walls=entranceWalls({x:0,z:0,width:8,depth:10,height:20});
+  assert.equal(blocksMotion(walls,0,11.5,0,2,9.9),false);
+  assert.equal(blocksMotion(walls,0,8,0,2,10.1),false);
+  assert.equal(blocksMotion(walls,0,11.5,0,4.2,9.9),true);
+  assert.equal(blocksMotion(walls,4,11.5,4,2,9.9),true);
+  assert.equal(blocksMotion(walls,0,-11.5,0,2,-9.9),true);
+});

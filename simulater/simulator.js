@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import {setupChat} from './chat.js?v=bot-chat';
-import {missionLimit,missionPads,landingCircle} from './mission-map.js?v=city-missions';
-import {createMissionScene} from './mission-scene.js?v=city-missions';
-import {blocksMotion, obstacleTop} from './city-collision.js?v=wall-descent';
+import {setupChat} from './chat.js?v=player-follow';
+import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
+import {createMissionScene} from './mission-scene.js?v=player-follow';
+import {blocksMotion, entranceWalls, obstacleTop} from './city-collision.js?v=doorways';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=city-refresh';
 import {setupSound} from './sound.js?v=recorded-rotors';
@@ -36,7 +36,7 @@ const missionDrones=[
 if(missionMode)for(const config of missionDrones)vehicleSlots[config.id]=config;
 const vehicles=missionMode?missionDrones:vehicleSlots.filter(Boolean);
 const pilotId=crypto.randomUUID();
-const chat=setupChat(pilotId,()=>keys.clear());
+const chat=setupChat(pilotId,()=>keys.clear(),runFlightCommand);
 let mission,spawnPad,mapNumber,myTeam=null;
 let missionPlayers=[];
 let missionActions=[];
@@ -249,18 +249,28 @@ for(let column=0;column<avenueXs.length-1;column++){
       const building=new THREE.Mesh(new THREE.BoxGeometry(width,height,depth),[side,side,roofMaterial,roofMaterial,side,side]);
       building.position.set(x+offset,height/2,z+(offset>0?9:-9));
       building.castShadow=building.receiveShadow=true;
-      scene.add(building);
-      if(Math.abs(x)<90&&Math.abs(z)<140){
+      const hasEntrance=Math.abs(x)<90&&Math.abs(z)<140;
+      const buildingBounds={x:building.position.x,z:building.position.z,width:width/2,depth:depth/2,height};
+      if(hasEntrance){
         const front=building.position.z+depth/2+.04;
-        box(2.6,2.5,.08,0x243c48,building.position.x,1.3,front);
-        box(3.5,.14,1.1,0x646d70,building.position.x,2.7,front+.35);
-        if(style!==3||tower)box(width,.22,depth,0x727a7f,building.position.x,height+.1,building.position.z);
+        buildingBounds.walls=entranceWalls(buildingBounds);
+        for(const part of buildingBounds.walls){
+          const bottom=part.minY??0;
+          const wall=box(part.width*2,part.height-bottom,part.depth*2,0xffffff,part.x,(part.height+bottom)/2,part.z);
+          wall.material.dispose();
+          wall.material=side;
+        }
+        building.geometry.dispose();
+        box(width,.24,depth,0x727a7f,building.position.x,height-.12,building.position.z);
+        for(const offset of [-2.45,2.45])box(.15,3.8,.16,0x53e0e7,building.position.x+offset,1.9,front);
+        box(5,.16,.18,0x53e0e7,building.position.x,3.86,front);
+        box(5,.06,2,0x455b64,building.position.x,.08,front+.8);
         const roofUnit=box(2.2,1,1.6,0x959e9f,building.position.x+width*.24,height+.5,building.position.z);
         roofUnit.material.metalness=.35;
         const unitBounds={x:roofUnit.position.x,z:roofUnit.position.z,width:1.1,depth:.8,height:height+1};
         obstacles.push(unitBounds);
         roofs.push(unitBounds);
-      }
+      }else scene.add(building);
       if(style===3&&!tower){
         const roofRise=2.7, roofX=building.position.x, roofZ=building.position.z;
         const gable=new THREE.Shape();
@@ -284,7 +294,6 @@ for(let column=0;column<avenueXs.length-1;column++){
         obstacles.push(roofCap);
         roofs.push(roofCap);
       }
-      const buildingBounds={x:building.position.x,z:building.position.z,width:width/2,depth:depth/2,height};
       obstacles.push(buildingBounds);
       roofs.push(buildingBounds);
     }
@@ -366,6 +375,7 @@ const routes = {
   drone:[[-26,8,-13],[-48,17,-35],[-15,24,-63],[21,13,-40],[-26,3,10]],
   car:[[0,.85,-29],[0,.85,-64],[54,.85,-64],[54,.85,-2],[0,.85,-2]]
 };
+const flightObstacles=obstacles.flatMap(obstacle=>obstacle.walls??[obstacle]);
 const gates = new THREE.Group();
 scene.add(gates);
 const marker = mesh(new THREE.TorusGeometry(3.8,.16,10,52),0x55f9ce,0,0,0,gates);
@@ -376,12 +386,57 @@ let rotors=[],wheels=[],liftFlames=[],boostFlames=[];
 let health=0, lastImpact=-Infinity, spinRemaining=0;
 let landed=false;
 let hovering=false;
+let followTarget=null;
+const followHelp='Use /follow beacon 1, /follow pilot ABCD, /follow pad 3, or /unfollow.';
+function stopFollowing(message='Follow mode off.'){
+  if(!followTarget)return;
+  followTarget=null;
+  el('followStatus').textContent=message;
+}
+function runFlightCommand(text){
+  const command=text.trim().toLowerCase();
+  const status=el('followStatus');
+  if(command==='/unfollow'||command==='/stop'){
+    if(followTarget)stopFollowing();
+    else status.textContent='Follow mode is off.';
+    return;
+  }
+  if(!command.startsWith('/follow ')){status.textContent=followHelp;return;}
+  if(vehicle?.kind!=='drone'||!health||collisionFall||emergencyLanding){status.textContent='Choose a working drone to use follow mode.';return;}
+  const destination=command.slice(8).trim();
+  const pad=/^pad\s+(\d+)$/.exec(destination);
+  const beacon=/^(?:beacon|ai)\s*(\d+)$/.exec(destination);
+  let target;
+  if(pad&&missionMode&&missionPads[Number(pad[1])-1]){
+    const [x,z]=missionPads[Number(pad[1])-1];
+    target={name:'Pad '+pad[1],pose:()=>({x,y:6,z})};
+  }else if(beacon&&mission?.pilotPose(Number(beacon[1]))){
+    const number=Number(beacon[1]);
+    target={name:'Beacon '+number,pose:()=>mission.pilotPose(number)};
+  }else if(!pad&&!beacon){
+    const suffix=destination.replace(/^pilot\s+/,'');
+    const matches=[...peers].filter(([id,peer])=>id.endsWith(suffix)||peer.name.toLowerCase()===destination);
+    if(matches.length===1){
+      const [id,peer]=matches[0];
+      target={name:peer.name,pose:()=>{
+        const model=peers.get(id)?.model;
+        return model?{x:model.position.x,y:model.position.y,z:model.position.z,yaw:model.rotation.y}:null;
+      }};
+    }
+  }
+  if(!target){status.textContent='Target unavailable. '+followHelp;return;}
+  releaseHover();
+  keys.clear();
+  followTarget=target;
+  status.textContent='Following '+target.name+' · /unfollow or move to stop';
+}
 function releaseHover(){
   hovering=false;
   el('hover').setAttribute('aria-pressed','false');
 }
 function toggleHover(){
   if(vehicle?.kind!=='drone'||!health||collisionFall||emergencyLanding)return;
+  stopFollowing();
   hovering=!hovering;
   if(hovering){
     spinRemaining=0;
@@ -513,6 +568,7 @@ function clearCourse(){
   el('course').setAttribute('aria-pressed','false');
 }
 function resetVehicle(){
+  stopFollowing();
   hovering=false;
   el('hover').setAttribute('aria-pressed','false');
   el('hover').hidden=vehicle.kind!=='drone';
@@ -626,6 +682,7 @@ function damage(amount,now){
   lastImpact=now;
   updateHealth();
   if(!health){
+    stopFollowing('Follow mode ended · vehicle wrecked.');
     keys.clear();
     speed=0;
     clearCourse();
@@ -674,6 +731,7 @@ addEventListener('keydown',event=>{
     event.preventDefault();
     if(!health)return;
     if(event.target instanceof HTMLButtonElement)event.target.blur();
+    stopFollowing();
     if(hovering&&key!=='shift')releaseHover();
     keys.add(key);
   }
@@ -685,6 +743,7 @@ for(const button of document.querySelectorAll('[data-key]')){
   button.onpointerdown=event=>{
     event.preventDefault();
     if(!health)return;
+    stopFollowing();
     button.setPointerCapture(event.pointerId);
     if(hovering)releaseHover();
     keys.add(button.dataset.key);
@@ -747,13 +806,14 @@ function tick(now){
       if(landed){
         battery=Math.min(100,battery+dt*(vehicle.quickCharge?10:5));
         if(battery>=10)emergencyLanding=false;
-        if(!emergencyLanding&&!hovering&&keys.has('arrowup'))landed=false;
+        if(!emergencyLanding&&!hovering&&(keys.has('arrowup')||followTarget))landed=false;
       }else{
         const working=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].some(key=>keys.has(key));
         const load=working?1:.6;
         battery=Math.max(0,battery-dt*100*load/vehicle.batterySeconds);
         if(battery===0){
           emergencyLanding=true;
+          stopFollowing('Follow mode ended · low battery.');
           hovering=false;
           el('hover').setAttribute('aria-pressed','false');
         }
@@ -770,6 +830,28 @@ function tick(now){
         wish.y=-2;
       }
       if(emergencyLanding&&!landed)wish.set(0,-2,0);
+      if(followTarget&&dt>0){
+        const target=followTarget.pose();
+        if(!target)stopFollowing('Follow target left the map.');
+        else{
+          if(target.yaw!==undefined){
+            target.x+=Math.sin(target.yaw)*8;
+            target.z+=Math.cos(target.yaw)*8;
+            target.y=Math.max(5,target.y+3);
+          }
+          target.x=THREE.MathUtils.clamp(target.x,-cityLimit,cityLimit);
+          target.z=THREE.MathUtils.clamp(target.z,-cityLimit,cityLimit);
+          target.y=Math.min(target.y,48);
+          const next=movePilot(position,target,obstacles,dt);
+          wish.set(next.x-position.x,0,next.z-position.z).multiplyScalar(1/dt).clampLength(0,vehicle.speed);
+          wish.y=THREE.MathUtils.clamp((next.y-position.y)/dt,-vehicle.climb,vehicle.climb);
+          if(wish.lengthSq()>.25&&Math.hypot(wish.x,wish.z)>.3){
+            const turn=Math.atan2(-wish.x,-wish.z)-yaw;
+            yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*4);
+            stabilizedHeading=yaw;
+          }
+        }
+      }
       velocity.lerp(wish,easing);
       if(hovering&&!emergencyLanding)velocity.set(0,0,0);
       model.rotation.x=spinRemaining>0?spinRemaining:THREE.MathUtils.lerp(model.rotation.x,landed||hovering?0:direction('w','s')*-.22,easing);
@@ -795,20 +877,21 @@ function tick(now){
     proposed.copy(position).addScaledVector(velocity,dt).clamp(lowerBound,upperBound);
     if(proposed.x===lowerBound.x&&velocity.x<0||proposed.x===upperBound.x&&velocity.x>0)velocity.x=0;
     if(proposed.z===lowerBound.z&&velocity.z<0||proposed.z===upperBound.z&&velocity.z>0)velocity.z=0;
+    const collisionObstacles=drone?flightObstacles:obstacles;
     if(missionMode&&vehicle.avoidance&&avoidanceOn&&health&&!collisionFall){
       const lookAhead=.24;
       const aheadX=position.x+velocity.x*lookAhead;
       const aheadZ=position.z+velocity.z*lookAhead;
-      if(blocksMotion(obstacles,position.x,position.z,aheadX,proposed.y,position.z)){
+      if(blocksMotion(collisionObstacles,position.x,position.z,aheadX,proposed.y,position.z)){
         proposed.x=position.x;velocity.x=0;
       }
-      if(blocksMotion(obstacles,proposed.x,position.z,proposed.x,proposed.y,aheadZ)){
+      if(blocksMotion(collisionObstacles,proposed.x,position.z,proposed.x,proposed.y,aheadZ)){
         proposed.z=position.z;velocity.z=0;
       }
     }
-    const blockedX=proposed.x!==position.x&&blocksMotion(obstacles,position.x,position.z,proposed.x,proposed.y,position.z);
+    const blockedX=proposed.x!==position.x&&blocksMotion(collisionObstacles,position.x,position.z,proposed.x,proposed.y,position.z);
     const nextX=blockedX?position.x:proposed.x;
-    const blockedZ=proposed.z!==position.z&&blocksMotion(obstacles,nextX,position.z,nextX,proposed.y,proposed.z);
+    const blockedZ=proposed.z!==position.z&&blocksMotion(collisionObstacles,nextX,position.z,nextX,proposed.y,proposed.z);
     proposed.x=nextX;
     if(blockedZ)proposed.z=position.z;
     if(blockedX||blockedZ){
@@ -820,6 +903,10 @@ function tick(now){
       if(blockedX)velocity.x=0;
       if(blockedZ)velocity.z=0;
       speed*=.25;
+    }
+    if(drone&&velocity.y>0){
+      const ceiling=obstacles.find(o=>o.walls&&position.y<o.height-.24&&proposed.y>=o.height-.5&&Math.abs(position.x-o.x)<o.width&&Math.abs(position.z-o.z)<o.depth);
+      if(ceiling){proposed.y=Math.min(proposed.y,ceiling.height-.5);velocity.y=0;}
     }
     const surface=velocity.y<=0?surfaceBelow(proposed.x,proposed.z,position.y,clearance):clearance;
     const touchingSurface=proposed.y<=surface;
@@ -928,11 +1015,12 @@ async function syncPeers(){
       missionPlayers=players;
       myTeam=result.players.find(player=>player.id===playerId)?.team??null;
       botCount=result.bots;
-      mission.setBots(botCount,missionDrones[2]);
+      mission.syncBots(botCount,missionDrones[2],result.botOrders,result.players,playerId,mapNumber);
       if(result.message)el('missionStatus').textContent=result.message;
       if(el('missionTeams').open)renderTeams();
     }
     if(collision&&canCollide&&vehicle&&vehicleRun===sendingRun&&health>0){
+      stopFollowing('Follow mode ended · drone collision.');
       const now=performance.now();
       lastDroneCrash=now;
       lastImpact=-Infinity;
@@ -959,12 +1047,12 @@ async function syncPeers(){
         label.className='peer-label';
         label.textContent=config.name;
         document.body.append(label);
-        peer={signature,model:createModel(config,true),label,snapshots:[],sequence:0,seen:-1,rotors:[]};
+        peer={signature,name:config.name,model:createModel(config,true),label,snapshots:[],sequence:0,seen:-1,rotors:[]};
         peer.model.traverse(part=>{if(part.userData.propeller)peer.rotors.push(part);});
         peer.model.position.set(player.x,player.y,player.z);
         peers.set(player.id,peer);
       }
-      if(missionMode)peer.label.textContent=config.name+(player.team?' · '+player.team.name:'');
+      peer.label.textContent=config.name+' · '+player.id.slice(-4).toUpperCase()+(player.team?' · '+player.team.name:'');
       receiveSnapshot(peer,player,performance.now());
       peer.grounded=player.grounded??player.y<=landingHeight+.1;
     }

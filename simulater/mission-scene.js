@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {advanceMission, missionPads, missionPadRadius, rescueHoldSeconds, signalHoldSeconds, sprintSeconds} from './mission-map.js?v=city-missions';
+import {advanceMission, missionPads, missionPadRadius, movePilot, pilotDestination, rescueHoldSeconds, signalHoldSeconds, sprintSeconds} from './mission-map.js?v=ai-orders';
 
 const completionMessages={
   survey:'City survey complete.',
@@ -14,6 +14,7 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
   scene.add(group);
   const cargo=[];
   const bots=[];
+  let botOrders={},pilotPositions=new Map(),playerId,botMap;
   const ray=new THREE.Raycaster();
   const pointer=new THREE.Vector2();
   let carried=null;
@@ -153,24 +154,63 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
       const drone=createModel(config,true);
       const rotors=[];
       drone.traverse(part=>{if(part.userData.propeller)rotors.push(part);});
-      bots.push({drone,rotors});
+      const [x,z]=missionPads[bots.length];
+      drone.position.set(x,10,z);
+      const label=document.createElement('span');
+      label.className='peer-label';
+      label.hidden=true;
+      document.body.append(label);
+      bots.push({drone,rotors,label});
     }
     while(bots.length>count){
-      const {drone}=bots.pop();
+      const {drone,label}=bots.pop();
+      label.remove();
       scene.remove(drone);
       drone.traverse(part=>{if(part.isMesh){part.geometry.dispose();part.material.dispose();}});
     }
   }
+  function syncBots(count,config,orders,players,id,map){
+    if(botMap!==map)setBots(0,config);
+    botMap=map;
+    botOrders=orders??{};
+    pilotPositions=new Map(players.map(player=>[player.id,player]));
+    playerId=id;
+    setBots(count,config);
+  }
   function update(now,dt,position,yaw,flight){
-    for(const [index,{drone,rotors}] of bots.entries()){
-      const [x,z]=missionPads[index];
-      const angle=now*.00035+index;
-      drone.position.set(x+Math.cos(angle)*4,10+Math.sin(angle*2)*1.4,z+Math.sin(angle)*4);
-      drone.rotation.y=-angle;
-      for(const rotor of rotors)rotor.rotation.y+=42*dt;
+    for(const [index,{drone,rotors,label}] of bots.entries()){
+      const order=botOrders[index+1];
+      const leader=order?.pilotId===playerId
+        ? {x:position.x,y:position.y,z:position.z,yaw}
+        : pilotPositions.get(order?.pilotId);
+      const target=pilotDestination(index,order,leader,performance.timeOrigin+now);
+      if(target){
+        const next=movePilot(drone.position,target,obstacles,dt);
+        const dx=next.x-drone.position.x,dz=next.z-drone.position.z;
+        if(Math.hypot(dx,dz)>.01){
+          const turn=Math.atan2(-dx,-dz)-drone.rotation.y;
+          drone.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*6);
+        }
+        drone.position.set(next.x,next.y,next.z);
+      }
+      const grounded=drone.position.y<.5;
+      for(const rotor of rotors)rotor.rotation.y+=grounded?0:42*dt;
+      const activity={follow:leader?'Following':'Patrolling',hold:'Holding',scout:'Scouting',land:grounded?'Landed':'Landing'};
+      const name=`Beacon ${index+1} · ${activity[order?.kind]??'Patrolling'}`;
+      if(label.textContent!==name)label.textContent=name;
+      projected.copy(drone.position).addScaledVector(THREE.Object3D.DEFAULT_UP,1.3).project(camera);
+      label.hidden=drone.position.distanceTo(camera.position)>95||projected.z<-1||projected.z>1||Math.abs(projected.x)>1||Math.abs(projected.y)>1;
+      if(!label.hidden){
+        label.style.left=(projected.x+1)*50+'%';
+        label.style.top=(1-projected.y)*50+'%';
+      }
     }
     if(carried)carried.position.copy(offset.set(0,-1.2,0).applyAxisAngle(THREE.Object3D.DEFAULT_UP,yaw).add(position)).y=Math.max(.7,position.y-1.2);
     updateObjective(position,dt,flight);
   }
-  return {pickup,drop,setBots,update,begin,cancel};
+  function pilotPose(number){
+    const drone=bots[number-1]?.drone;
+    if(drone)return {x:drone.position.x,y:drone.position.y,z:drone.position.z,yaw:drone.rotation.y};
+  }
+  return {pickup,drop,setBots,syncBots,update,begin,cancel,pilotPose};
 }

@@ -1,4 +1,4 @@
-export function setupChat(pilotId, clearControls) {
+export function setupChat(pilotId, clearControls, runCommand) {
   const panel = document.getElementById('chatPanel');
   const button = document.getElementById('toggleChat');
   const form = document.getElementById('chatForm');
@@ -15,8 +15,7 @@ export function setupChat(pilotId, clearControls) {
 
   function signal(message) {
     status.textContent = message;
-    send.disabled = !connected || pending !== null;
-    input.disabled = !connected;
+    send.disabled = pending !== null;
   }
 
   function setOpen(open) {
@@ -41,7 +40,13 @@ export function setupChat(pilotId, clearControls) {
   form.onsubmit = event => {
     event.preventDefault();
     const text = input.value.trim();
-    if (!connected || pending || !text) return;
+    if (pending || !text) return;
+    if(text.startsWith('/')){
+      runCommand(text);
+      input.value='';
+      return;
+    }
+    if(!connected){signal('Chat is offline. Local flight commands still work.');return;}
     pending = {id: crypto.randomUUID(), text};
     input.value = '';
     signal('Sending…');
@@ -71,7 +76,7 @@ export function setupChat(pilotId, clearControls) {
         currentRoom = room;
       }
       connected = true;
-      input.placeholder = data.bots > 0 ? 'Message your map or @AI' : 'Message your map';
+      input.placeholder = data.bots > 0 ? '@AI follow me or /follow beacon 1' : 'Message your map or /follow';
       let changed = false;
       for (const message of data.chat ?? []) {
         if (seen.has(message.id)) continue;
@@ -99,7 +104,8 @@ export function setupChat(pilotId, clearControls) {
           return;
         }
       }
-      signal(pending ? 'Sending…' : room === 'normal' ? 'Normal mode chat' : 'Mission map ' + room + ' chat');
+      signal(pending ? 'Sending…' : room === 'normal' ? 'Normal mode chat'
+        : data.bots > 0 ? 'Type @AI commands to see what a Beacon pilot can do.' : 'Add an AI pilot to give flight orders.');
     },
     disconnect(message) {
       connected = false;

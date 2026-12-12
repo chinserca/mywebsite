@@ -10,6 +10,7 @@
 <body>
 <div id="world" aria-hidden="true"></div>
 <header><a href="../index.html">← AC</a><button id="garage" hidden>Change vehicle</button></header>
+<p id="bootError" role="alert" hidden></p>
 <section id="startup" aria-label="Simulator startup">
  <div class="boot-panel boot-left" aria-hidden="true"></div>
  <div class="boot-panel boot-right" aria-hidden="true"></div>
@@ -33,6 +34,7 @@
  <p id="controls"></p>
  <div class="buttons"><button id="camera">View · Chase</button><button id="reset">Reset vehicle</button><button id="course" aria-pressed="false">Start course</button><button id="hover" hidden aria-pressed="false">Hover · Space</button><button id="sound" aria-pressed="false">Sound: Off</button><button id="toggleChat" aria-controls="chatPanel" aria-expanded="false">Chat</button></div>
  <p id="raceStatus" role="status"></p>
+ <p id="followStatus" role="status"></p>
  <section id="missionControls" hidden aria-label="Mission controls">
    <p id="missionStatus" role="status"></p>
    <p id="objectiveStatus" role="status"></p>
@@ -80,7 +82,7 @@
 <div id="workshopBench" hidden></div>
 <button id="closeWorkshop">Back to vehicles</button>
 </dialog>
-<script src="startup.js" defer></script>
-<script type="module" src="simulator.js?v=recorded-rotors"></script>
+<script src="startup.js?v=load-errors" defer></script>
+<script type="module" src="simulator.js?v=doorways-follow"></script>
 </body>
 </html>

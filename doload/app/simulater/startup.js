@@ -3,6 +3,17 @@ const modes = document.getElementById('modePicker');
 const normal = document.getElementById('normalMode');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+const bootError=document.getElementById('bootError');
+window.addEventListener('error',event=>{
+  const script=event.target instanceof HTMLScriptElement&&event.target.getAttribute('src')?.startsWith('simulator.js');
+  if(!script&&!event.filename?.includes('/simulator.js'))return;
+  bootError.textContent=event.message?.includes('WebGL')
+    ? 'WebGL is unavailable. Open the simulator in a browser with hardware acceleration enabled.'
+    : 'The simulator could not load. Reload this page and try again.';
+  bootError.hidden=false;
+  startup.hidden=true;
+},true);
+
 for(const button of [normal,document.getElementById('missionMode')])button.addEventListener('click', () => {
   if(button.id==='missionMode'){
     location.search='?mode=mission';

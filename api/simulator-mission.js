@@ -1,6 +1,6 @@
 const {recordChat,messagesFrom,botReply}=require('../lib/simulator-chat.cjs');
 const {getCache}=require('@vercel/functions');
-const {landingCircle,missionLimit}=require('../simulater/mission-map.js');
+const {landingCircle,missionLimit,missionPads}=require('../simulater/mission-map.js');
 const cache=getCache({namespace:'ac-simulator-mission-v1'});
 const roomSize=10;
 const aliveFor=22_000;
@@ -10,7 +10,7 @@ let queue=Promise.resolve();
 
 function roomResponse(index, room, now){
   const chat=messagesFrom([...room.players,{chat:room.botChat}],now);
-  return {map:index,bots:room.bots,players:room.players.map(({chat,...pilot})=>pilot),chat};
+  return {map:index,bots:room.bots,botOrders:room.botOrders,players:room.players.map(({chat,...pilot})=>pilot),chat};
 }
 
 async function exchange(input){
@@ -23,12 +23,19 @@ async function exchange(input){
     const stored=await cache.get(key);
     const room=stored??{players:[],bots:0};
     room.players=room.players.filter(player=>now-player.seen<aliveFor);
+    room.botOrders??={};
+    for(const [bot,order] of Object.entries(room.botOrders)){
+      if(!room.players.some(player=>player.id===order.pilotId))delete room.botOrders[bot];
+    }
     const existing=room.players.find(player=>player.id===input.id);
     if(!existing&&input.leave)return roomResponse(index,room,now);
     if(!existing&&room.players.length>=roomSize)continue;
 
     if(input.leave){
       room.players=room.players.filter(player=>player.id!==input.id);
+      for(const [bot,order] of Object.entries(room.botOrders)){
+        if(order.pilotId===input.id)delete room.botOrders[bot];
+      }
     }else{
       const player={
         id:input.id,x:input.x,y:input.y,z:input.z,yaw:input.yaw,
@@ -58,12 +65,22 @@ async function exchange(input){
       }else if(action?.kind==='leaveTeam'){
         player.team=null;
       }else if(action?.kind==='bots'){
+        const previous=room.bots;
         if(action.change===1||action.change===-1)room.bots=Math.max(0,Math.min(6,room.bots+action.change));
+        if(room.bots<previous)delete room.botOrders[previous];
       }
       room.players=room.players.filter(peer=>peer.id!==player.id);
       room.players.push(player);
-      const reply=botReply(chat.message,room.bots,room.players.length,now);
-      if(reply)room.botChat=[...(room.botChat??[]).slice(-11),reply];
+      const reply=botReply(chat.message,{
+        botCount:room.bots,humanCount:room.players.length,pilot:player,pads:missionPads,orders:room.botOrders,now
+      });
+      if(reply){
+        room.botChat=[...(room.botChat??[]).slice(-11),reply.message];
+        if(reply.task){
+          if(reply.task.kind==='patrol')delete room.botOrders[reply.message.bot];
+          else room.botOrders[reply.message.bot]=reply.task;
+        }
+      }
       await cache.set(key,room,{ttl:30});
       return {
         ...roomResponse(index,room,now),message,chatAck:chat.ack,chatError:chat.error

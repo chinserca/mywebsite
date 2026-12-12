@@ -4,6 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 const root=path.resolve(__dirname,'..');
+const localThree=path.join(path.dirname(require.resolve('three')),'three.module.js');
 const stores=new Map(),handlers=new Map();
 function getCache({namespace}){
  if(!stores.has(namespace))stores.set(namespace,new Map());
@@ -38,6 +39,17 @@ const server=http.createServer(async(req,res)=>{
    await run(req,res);return;
   }
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405);res.end();return;}
+  if(url.pathname==='/simulater/three-local.js'){
+   const contents=await fs.promises.readFile(localThree);
+   res.writeHead(200,{'Content-Type':types['.js'],'Content-Length':contents.length});
+   res.end(req.method==='HEAD'?undefined:contents);return;
+  }
+  if(['/simulater/','/simulater/index.html'].includes(url.pathname)){
+   const html=(await fs.promises.readFile(path.join(root,'simulater/index.html'),'utf8'))
+    .replace(/https:\/\/cdn\.jsdelivr\.net\/npm\/three@[^" ]+\/build\/three\.module\.js/,'/simulater/three-local.js');
+   res.writeHead(200,{'Content-Type':types['.html'],'Content-Length':Buffer.byteLength(html)});
+   res.end(req.method==='HEAD'?undefined:html);return;
+  }
   const name=decodeURIComponent(url.pathname),file=path.resolve(root,'.'+(name.endsWith('/')?name+'index.html':name));
   const rel=path.relative(root,file);
   if(rel.startsWith('..')||path.isAbsolute(rel)||rel.split(path.sep).some(part=>part.startsWith('.'))||!types[path.extname(file)]){res.writeHead(403);res.end();return;}
