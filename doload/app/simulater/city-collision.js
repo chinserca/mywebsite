@@ -24,6 +24,15 @@ export function entranceWalls({x,z,width,depth,height}, doorWidth=4.8, doorHeigh
   ];
 }
 
+export function crossesDoor(from,to,{x,z,depth},entering){
+  const plane=z+depth-.22;
+  if(entering?from.z<=plane||to.z>plane:from.z>=plane||to.z<plane)return false;
+  const t=(plane-from.z)/(to.z-from.z);
+  const doorwayX=from.x+(to.x-from.x)*t;
+  const doorwayY=from.y+(to.y-from.y)*t;
+  return Math.abs(doorwayX-x)<1.4&&doorwayY<3.5;
+}
+
 export function blocksMotion(obstacles, fromX, fromZ, toX, y, toZ) {
   return obstacles.some(obstacle => {
     const next = penetration(obstacle, toX, y, toZ);

@@ -36,3 +36,25 @@ test('a drone can enter a real doorway while the facade and lintel remain solid'
   assert.equal(blocksMotion(walls,4,11.5,4,2,9.9),true);
   assert.equal(blocksMotion(walls,0,-11.5,0,2,-9.9),true);
 });
+
+test('entering and exiting the lobby requires crossing the open doorway',()=>{
+  const {crossesDoor}=require('../simulater/city-collision.js');
+  const room={x:0,z:0,depth:10};
+  const street={x:0,y:2,z:10.5},inside={x:0,y:2,z:9.5};
+  assert.ok(crossesDoor(street,inside,room,true));
+  assert.ok(crossesDoor(inside,street,room,false));
+  assert.equal(crossesDoor(street,inside,room,false),false);
+  assert.equal(crossesDoor({...street,x:3},{...inside,x:3},room,true),false);
+  assert.equal(crossesDoor({...street,y:4},{...inside,y:4},room,true),false);
+});
+
+test('follow navigation climbs early for low roofs and routes around tall towers',()=>{
+  const {routeFollow}=require('../simulater/follow-route.js');
+  const x={x:0,y:10,z:0},goal={x:40,y:10,z:0};
+  const roof={x:20,z:0,width:4,depth:4,height:24};
+  assert.deepEqual(routeFollow(x,goal,[roof],48),{...goal,y:26});
+  const tall=routeFollow(x,goal,[{...roof,height:55}],48);
+  assert.ok(Math.abs(tall.z)>6.5);
+  assert.ok(tall.y<=48);
+  assert.deepEqual(routeFollow(x,goal,[],48),goal);
+});

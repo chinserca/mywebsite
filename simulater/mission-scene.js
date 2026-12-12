@@ -212,5 +212,9 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
     const drone=bots[number-1]?.drone;
     if(drone)return {x:drone.position.x,y:drone.position.y,z:drone.position.z,yaw:drone.rotation.y};
   }
-  return {pickup,drop,setBots,syncBots,update,begin,cancel,pilotPose};
+  function hideMarkers(){
+    markerLabel.hidden=true;
+    for(const {label} of bots)label.hidden=true;
+  }
+  return {pickup,drop,setBots,syncBots,update,begin,cancel,pilotPose,hideMarkers};
 }

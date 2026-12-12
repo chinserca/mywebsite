@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import {setupChat} from './chat.js?v=player-follow';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
 import {createMissionScene} from './mission-scene.js?v=player-follow';
-import {blocksMotion, entranceWalls, obstacleTop} from './city-collision.js?v=doorways';
+import {blocksMotion, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=lobby';
+import {createLobby,lobbyBounds} from './lobby.js';
+import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=city-refresh';
 import {setupSound} from './sound.js?v=recorded-rotors';
@@ -88,6 +90,7 @@ const ground=box(roadLength+140,.4,roadLength+140,0x687179,0,-.25,0);
 ground.castShadow=false;
 const obstacles=[];
 const roofs=[];
+const entrances=[];
 const avenueRadius=missionMode?10:8;
 const avenueXs=Array.from({length:avenueRadius*2+1},(_,index)=>(index-avenueRadius)*54);
 const streetRadius=missionMode?9:7;
@@ -252,6 +255,7 @@ for(let column=0;column<avenueXs.length-1;column++){
       const hasEntrance=Math.abs(x)<90&&Math.abs(z)<140;
       const buildingBounds={x:building.position.x,z:building.position.z,width:width/2,depth:depth/2,height};
       if(hasEntrance){
+        entrances.push(buildingBounds);
         const front=building.position.z+depth/2+.04;
         buildingBounds.walls=entranceWalls(buildingBounds);
         for(const part of buildingBounds.walls){
@@ -387,7 +391,33 @@ let health=0, lastImpact=-Infinity, spinRemaining=0;
 let landed=false;
 let hovering=false;
 let followTarget=null;
-const followHelp='Use /follow beacon 1, /follow pilot ABCD, /follow pad 3, or /unfollow.';
+let lobby,indoors=null;
+const followHelp='Use /follow lobby, /follow beacon 1, /follow pilot ABCD, /follow pad 3, or /unfollow.';
+function enterLobby(entrance){
+  lobby??=createLobby(box);
+  indoors=entrance;
+  stopFollowing('Lobby reached · fly out through the cyan doorway.');
+  mission.drop(position,yaw);
+  mission.hideMarkers();
+  lobby.scene.add(model);
+  position.set(position.x-entrance.x,position.y,lobbyBounds.depth-1.8);
+  velocity.multiplyScalar(.3);
+  el('interiorStatus').textContent='City lobby · fly back through the cyan doorway to exit';
+  model.position.copy(position);
+  placeCamera(0);
+}
+function leaveLobby(){
+  if(!indoors)return;
+  position.set(indoors.x+position.x,position.y,indoors.z+indoors.depth+1.8);
+  indoors=null;
+  scene.add(model);
+  el('interiorStatus').textContent='';
+  model.position.copy(position);
+  placeCamera(0);
+}
+function networkPosition(){
+  return indoors?{x:indoors.x,y:2,z:indoors.z+indoors.depth+2}:position;
+}
 function stopFollowing(message='Follow mode off.'){
   if(!followTarget)return;
   followTarget=null;
@@ -403,11 +433,18 @@ function runFlightCommand(text){
   }
   if(!command.startsWith('/follow ')){status.textContent=followHelp;return;}
   if(vehicle?.kind!=='drone'||!health||collisionFall||emergencyLanding){status.textContent='Choose a working drone to use follow mode.';return;}
+  if(indoors){status.textContent='Fly out of the lobby before starting follow mode.';return;}
   const destination=command.slice(8).trim();
   const pad=/^pad\s+(\d+)$/.exec(destination);
   const beacon=/^(?:beacon|ai)\s*(\d+)$/.exec(destination);
   let target;
-  if(pad&&missionMode&&missionPads[Number(pad[1])-1]){
+  if(destination==='lobby'&&missionMode&&entrances.length){
+    const door=entrances.reduce((nearest,candidate)=>
+      Math.hypot(candidate.x-position.x,candidate.z+candidate.depth+5-position.z)<
+      Math.hypot(nearest.x-position.x,nearest.z+nearest.depth+5-position.z)?candidate:nearest);
+    const z=door.z+door.depth;
+    target={name:'lobby entrance',door,pose:()=>({x:door.x,y:2,z:z+4})};
+  }else if(pad&&missionMode&&missionPads[Number(pad[1])-1]){
     const [x,z]=missionPads[Number(pad[1])-1];
     target={name:'Pad '+pad[1],pose:()=>({x,y:6,z})};
   }else if(beacon&&mission?.pilotPose(Number(beacon[1]))){
@@ -556,7 +593,10 @@ function placeCamera(dt){
     return;
   }
   const heading=drone&&firstPerson?stabilizedHeading:yaw;
-  cameraOffset.set(0,firstPerson?(drone?.18:1.15):drone?4.4:3.6,firstPerson?-.9:drone?9:10).applyAxisAngle(up,heading).add(position);
+  cameraOffset.set(0,firstPerson?(drone?.18:1.15):indoors?1.7:drone?4.4:3.6,firstPerson?-.9:indoors?4:drone?9:10).applyAxisAngle(up,heading).add(position);
+  if(indoors){
+    cameraOffset.clamp(new THREE.Vector3(-20.5,.6,-17.5),new THREE.Vector3(20.5,7.65,17.5));
+  }
   camera.position.lerp(cameraOffset,dt?1-Math.exp(-dt*10):1);
   look.set(0,firstPerson?(drone?.17:1.12):.2,firstPerson?-24:-4).applyAxisAngle(up,heading).add(position);
   camera.lookAt(look);
@@ -568,6 +608,7 @@ function clearCourse(){
   el('course').setAttribute('aria-pressed','false');
 }
 function resetVehicle(){
+  leaveLobby();
   stopFollowing();
   hovering=false;
   el('hover').setAttribute('aria-pressed','false');
@@ -604,6 +645,7 @@ function resetVehicle(){
   placeCamera(0);
 }
 function choose(config){
+  leaveLobby();
   if(model){
     scene.remove(model);
     model.traverse(part=>{if(part.isMesh){part.geometry.dispose();part.material.dispose();}});
@@ -758,6 +800,7 @@ let lastWindReadout=-Infinity;
 const lowerBound=new THREE.Vector3(-cityLimit,0,-cityLimit);
 const upperBound=new THREE.Vector3(cityLimit,48,cityLimit);
 function surfaceBelow(x,z,maxY,clearance){
+  if(indoors)return clearance;
   let surface=clearance;
   for(const roof of roofs){
     const top=obstacleTop(roof,x)+clearance;
@@ -771,7 +814,8 @@ let last=performance.now();
 function tick(now){
   const dt=Math.min(.05,(now-last)/1000);
   last=now;
-  wind.set(2.2+Math.sin(now*.0007)*1.8,0,Math.cos(now*.00053)*1.5);
+  if(indoors)wind.set(0,0,0);
+  else wind.set(2.2+Math.sin(now*.0007)*1.8,0,Math.cos(now*.00053)*1.5);
   if(vehicle&&now-lastWindReadout>250){
     const compass=['N','NE','E','SE','S','SW','W','NW'];
     const directionIndex=Math.round(Math.atan2(wind.x,-wind.z)/(Math.PI/4));
@@ -820,7 +864,7 @@ function tick(now){
       }
       wish.set(direction('d','a'),0,-direction('w','s'));
       if(wish.lengthSq()>1)wish.normalize();
-      wish.multiplyScalar(vehicle.speed).applyAxisAngle(up,yaw);
+      wish.multiplyScalar(indoors?Math.min(9,vehicle.speed):vehicle.speed).applyAxisAngle(up,yaw);
       const climbInput=direction('arrowup','arrowdown');
       wish.y=climbInput*vehicle.climb*(climbInput<0?1.35:1);
       if(!landed)wish.addScaledVector(wind,(.35+position.y*.012)*(vehicle.windStabilizer?.55:1));
@@ -842,9 +886,20 @@ function tick(now){
           target.x=THREE.MathUtils.clamp(target.x,-cityLimit,cityLimit);
           target.z=THREE.MathUtils.clamp(target.z,-cityLimit,cityLimit);
           target.y=Math.min(target.y,48);
-          const next=movePilot(position,target,obstacles,dt);
-          wish.set(next.x-position.x,0,next.z-position.z).multiplyScalar(1/dt).clampLength(0,vehicle.speed);
-          wish.y=THREE.MathUtils.clamp((next.y-position.y)/dt,-vehicle.climb,vehicle.climb);
+          if(followTarget.door&&Math.hypot(target.x-position.x,target.y-position.y,target.z-position.z)<.7){
+            followTarget.throughDoor=true;
+          }
+          if(followTarget.throughDoor){
+            wish.set((target.x-position.x)*3,(2-position.y)*3,-3);
+          }else if(now>=(followTarget.routeAt??0)){
+            followTarget.route=routeFollow(position,target,obstacles,48);
+            followTarget.routeAt=now+190;
+          }
+          if(!followTarget.throughDoor&&followTarget.route){
+            const next=movePilot(position,followTarget.route,obstacles,dt);
+            wish.set(next.x-position.x,0,next.z-position.z).multiplyScalar(1/dt).clampLength(0,vehicle.speed);
+            wish.y=THREE.MathUtils.clamp((next.y-position.y)/dt,-vehicle.climb,vehicle.climb);
+          }else if(!followTarget.throughDoor)wish.set(0,0,0);
           if(wish.lengthSq()>.25&&Math.hypot(wish.x,wish.z)>.3){
             const turn=Math.atan2(-wish.x,-wish.z)-yaw;
             yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*4);
@@ -872,13 +927,13 @@ function tick(now){
       velocity.set(-Math.sin(yaw)*speed,vertical,-Math.cos(yaw)*speed);
       wheels.forEach(wheel=>wheel.rotation.x-=speed*dt/.43);
     }
-    lowerBound.y=clearance;
-    upperBound.y=drone||vehicle.thrusters?48:0;
+    lowerBound.set(indoors?-21:-cityLimit,clearance,indoors?-18:-cityLimit);
+    upperBound.set(indoors?21:cityLimit,indoors?7.5:drone||vehicle.thrusters?48:0,indoors?18:cityLimit);
     proposed.copy(position).addScaledVector(velocity,dt).clamp(lowerBound,upperBound);
     if(proposed.x===lowerBound.x&&velocity.x<0||proposed.x===upperBound.x&&velocity.x>0)velocity.x=0;
     if(proposed.z===lowerBound.z&&velocity.z<0||proposed.z===upperBound.z&&velocity.z>0)velocity.z=0;
-    const collisionObstacles=drone?flightObstacles:obstacles;
-    if(missionMode&&vehicle.avoidance&&avoidanceOn&&health&&!collisionFall){
+    const collisionObstacles=indoors?lobby.obstacles:drone?flightObstacles:obstacles;
+    if(missionMode&&vehicle.avoidance&&avoidanceOn&&health&&!collisionFall&&!indoors){
       const lookAhead=.24;
       const aheadX=position.x+velocity.x*lookAhead;
       const aheadZ=position.z+velocity.z*lookAhead;
@@ -904,7 +959,7 @@ function tick(now){
       if(blockedZ)velocity.z=0;
       speed*=.25;
     }
-    if(drone&&velocity.y>0){
+    if(drone&&velocity.y>0&&!indoors){
       const ceiling=obstacles.find(o=>o.walls&&position.y<o.height-.24&&proposed.y>=o.height-.5&&Math.abs(position.x-o.x)<o.width&&Math.abs(position.z-o.z)<o.depth);
       if(ceiling){proposed.y=Math.min(proposed.y,ceiling.height-.5);velocity.y=0;}
     }
@@ -919,7 +974,11 @@ function tick(now){
         velocity.set(0,0,0);
       }
     }else if(proposed.y===upperBound.y&&velocity.y>0)velocity.y=0;
+    const exit=indoors&&crossesDoor(position,proposed,lobbyBounds,false);
+    const entrance=!indoors&&missionMode&&drone&&health&&entrances.find(door=>crossesDoor(position,proposed,door,true));
     position.copy(proposed);
+    if(exit)leaveLobby();
+    else if(entrance)enterLobby(entrance);
     if(wreckLanded){
       velocity.set(0,0,0);
       if(collisionFall){landed=true;collisionFall=false;}
@@ -950,8 +1009,8 @@ function tick(now){
   sun.target.position.set(position.x,0,position.z);
   sun.position.copy(sunOffset).add(sun.target.position);
   placeCamera(dt);
-  mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
-  renderer.render(scene,camera);
+  if(!indoors)mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
+  renderer.render(indoors?lobby.scene:scene,camera);
   updatePeers(dt);
   requestAnimationFrame(tick);
 }
@@ -969,9 +1028,10 @@ const presenceUrl=(location.protocol==='file:'?'https://mywebsite-one-beta-41.ve
 addEventListener('pagehide',()=>{
   if(!navigator.onLine||(missionMode&&!mapNumber))return;
   // Release the existing slot; the server already accepts vehicle -1 as leaving.
+  const {x,y,z}=networkPosition();
   void fetch(presenceUrl,{
     method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,
-    body:JSON.stringify({id:playerId,sequence:++presenceSequence,vehicle:missionMode?8:-1,leave:missionMode,map:mapNumber,x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))})
+    body:JSON.stringify({id:playerId,sequence:++presenceSequence,vehicle:missionMode?8:-1,leave:missionMode,map:mapNumber,x,y,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))})
   }).catch(()=>{});
 });
 
@@ -996,11 +1056,12 @@ async function syncPeers(){
   const action=missionActions[0];
   const outgoing=vehicle?chat.outgoing():null;
   const sendingRun=vehicleRun;
-  const canCollide=vehicle?.kind==='drone'&&health>0&&!collisionFall&&performance.now()-lastDroneCrash>6500;
+  const canCollide=!indoors&&vehicle?.kind==='drone'&&health>0&&!collisionFall&&performance.now()-lastDroneCrash>6500;
+  const {x,y,z}=networkPosition();
   try{
     const response=await fetch(presenceUrl,{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,map:mapNumber,action,chat:outgoing,grounded:landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??(vehicle?vehicleSlots.indexOf(vehicle):missionMode?8:-1),x:position.x,y:position.y,z:position.z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
+      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,map:mapNumber,action,chat:outgoing,grounded:!indoors&&landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??(vehicle?vehicleSlots.indexOf(vehicle):missionMode?8:-1),x,y,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
       signal:AbortSignal.timeout(4500)
     });
     if(!response.ok)throw new Error('Connection unavailable');
@@ -1077,13 +1138,13 @@ function updatePeers(dt){
     labelPosition.copy(peer.model.position);
     labelPosition.y+=2.1;
     labelPosition.project(camera);
-    peer.label.hidden=!vehicle||labelPosition.z<-1||labelPosition.z>1||Math.abs(labelPosition.x)>1||Math.abs(labelPosition.y)>1;
+    peer.label.hidden=!!indoors||!vehicle||labelPosition.z<-1||labelPosition.z>1||Math.abs(labelPosition.x)>1||Math.abs(labelPosition.y)>1;
     peer.label.style.left=(labelPosition.x+1)*50+'%';
     peer.label.style.top=(1-labelPosition.y)*50+'%';
   }
 }
 function renderTeams(){
-  const pad=landingCircle({...position,grounded:landed});
+  const pad=indoors?-1:landingCircle({...position,grounded:landed});
   const nearby=missionPlayers.filter(player=>pad>=0&&landingCircle(player)===pad&&player.team);
   const message=pad<0?'Land in a blue circle to create or join a team.'
     :myTeam?'Your team: '+myTeam.name:'Land with a teammate here, or create your own team.';
@@ -1107,7 +1168,7 @@ if(missionMode){
     onStatus:message=>{el('missionStatus').textContent=message;}});
   renderer.domElement.addEventListener('contextmenu',event=>{
     event.preventDefault();
-    if(vehicle?.cargo&&health)mission.pickup(event,position,yaw);
+    if(!indoors&&vehicle?.cargo&&health)mission.pickup(event,position,yaw);
   });
   el('avoidance').onclick=()=>{
     avoidanceOn=!avoidanceOn;
@@ -1132,6 +1193,7 @@ if(missionMode){
   }
   el('startMission').onclick=()=>{
     const kind=el('missionTask').value;
+    if(indoors){el('interiorStatus').textContent='Fly through the cyan doorway to start a mission outside.';return;}
     if(!health||collisionFall){
       el('objectiveStatus').textContent='Reset your vehicle before starting a mission.';
       return;
