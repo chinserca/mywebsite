@@ -152,6 +152,7 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
   function setBots(count, config){
     while(bots.length<count){
       const drone=createModel(config,true);
+      drone.userData.followName='Beacon '+(bots.length+1);
       const rotors=[];
       drone.traverse(part=>{if(part.userData.propeller)rotors.push(part);});
       const [x,z]=missionPads[bots.length];

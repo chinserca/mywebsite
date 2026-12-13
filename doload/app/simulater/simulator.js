@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import {createCityTraffic} from './city-traffic.js';
 import {setupChat} from './chat.js?v=player-follow';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
-import {createMissionScene} from './mission-scene.js?v=player-follow';
+import {createMissionScene} from './mission-scene.js?v=city-targets';
 import {blocksMotion, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=lobby';
 import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
@@ -298,6 +299,17 @@ for(let column=0;column<avenueXs.length-1;column++){
         obstacles.push(roofCap);
         roofs.push(roofCap);
       }
+      if(!tower&&style!==2&&style!==3&&(column+row+offset)%3===0){
+        const x=buildingBounds.x-width*.27,z=buildingBounds.z-depth*.22;
+        const chimney=(row+column)%2===0;
+        const assetHeight=chimney?2.6:1.05;
+        const size=chimney?1.15:2.4;
+        box(size,assetHeight,size,chimney?0x85594b:0x8d9ca0,x,height+assetHeight/2,z);
+        box(size+.26,.15,size+.26,chimney?0x514742:0x5d6d73,x,height+assetHeight+.075,z);
+        const fixture={x,z,width:(size+.26)/2,depth:(size+.26)/2,minY:height,height:height+assetHeight+.15};
+        obstacles.push(fixture);
+        roofs.push(fixture);
+      }
       obstacles.push(buildingBounds);
       roofs.push(buildingBounds);
     }
@@ -375,6 +387,7 @@ for(const [x,z] of junctions){
     box(2.4,.015,.9,0xf4f1dc,x+6.5,.05,z+stripe);
   }
 }
+const updateTraffic=createCityTraffic(scene,box);
 const routes = {
   drone:[[-26,8,-13],[-48,17,-35],[-15,24,-63],[21,13,-40],[-26,3,10]],
   car:[[0,.85,-29],[0,.85,-64],[54,.85,-64],[54,.85,-2],[0,.85,-2]]
@@ -391,6 +404,8 @@ let health=0, lastImpact=-Infinity, spinRemaining=0;
 let landed=false;
 let hovering=false;
 let followTarget=null;
+const pickFollow=el('pickFollow');
+const pickRay=new THREE.Raycaster(),pickPoint=new THREE.Vector2();
 let lobby,indoors=null;
 const followHelp='Use /follow lobby, /follow beacon 1, /follow pilot ABCD, /follow pad 3, or /unfollow.';
 function enterLobby(entrance){
@@ -419,10 +434,57 @@ function networkPosition(){
   return indoors?{x:indoors.x,y:2,z:indoors.z+indoors.depth+2}:position;
 }
 function stopFollowing(message='Follow mode off.'){
+  setPicking(false);
   if(!followTarget)return;
   followTarget=null;
   el('followStatus').textContent=message;
 }
+function setPicking(active){
+  pickFollow.setAttribute('aria-pressed',String(active));
+  pickFollow.textContent=active?'Cancel target selection':'Pick follow target';
+  renderer.domElement.style.cursor=active?'crosshair':'';
+}
+function beginFollowing(target){
+  setPicking(false);
+  releaseHover();
+  keys.clear();
+  followTarget=target;
+  el('followStatus').textContent='Following '+target.name+' · move manually to stop';
+}
+pickFollow.onclick=()=>{
+  if(indoors||!health||collisionFall||emergencyLanding){el('followStatus').textContent='Use a working drone outside to pick a target.';return;}
+  if(pickFollow.getAttribute('aria-pressed')==='true'){
+    setPicking(false);
+    el('followStatus').textContent=followTarget?'Following '+followTarget.name:'Target selection canceled.';
+  }else{
+    stopFollowing();
+    setPicking(true);
+    el('followStatus').textContent='Select a person, vehicle, building, or point on the map.';
+  }
+};
+renderer.domElement.addEventListener('click',event=>{
+  if(pickFollow.getAttribute('aria-pressed')!=='true'||indoors)return;
+  const rect=renderer.domElement.getBoundingClientRect();
+  pickPoint.set((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2);
+  pickRay.setFromCamera(pickPoint,camera);
+  const hit=pickRay.intersectObjects(scene.children,true).find(({object})=>{
+    for(let node=object;node;node=node.parent)if(node===model||!node.visible)return false;
+    return true;
+  });
+  if(!hit){el('followStatus').textContent='Select an object or a surface on the map.';return;}
+  for(let node=hit.object;node;node=node.parent){
+    if(!node.userData.followName)continue;
+    beginFollowing({name:node.userData.followName,pose:()=>node.parent?{x:node.position.x,y:node.position.y,z:node.position.z,yaw:node.rotation.y}:null});
+    return;
+  }
+  const point=hit.point.clone();
+  if(hit.face){
+    const normal=hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+    point.addScaledVector(normal,4);
+  }
+  point.y=Math.max(4,point.y+2);
+  beginFollowing({name:'map point',pose:()=>({x:point.x,y:point.y,z:point.z})});
+});
 function runFlightCommand(text){
   const command=text.trim().toLowerCase();
   const status=el('followStatus');
@@ -462,10 +524,7 @@ function runFlightCommand(text){
     }
   }
   if(!target){status.textContent='Target unavailable. '+followHelp;return;}
-  releaseHover();
-  keys.clear();
-  followTarget=target;
-  status.textContent='Following '+target.name+' · /unfollow or move to stop';
+  beginFollowing(target);
 }
 function releaseHover(){
   hovering=false;
@@ -651,6 +710,7 @@ function choose(config){
     model.traverse(part=>{if(part.isMesh){part.geometry.dispose();part.material.dispose();}});
   }
   vehicle=config;
+  pickFollow.hidden=config.kind!=='drone';
   model=createModel(config);
   firstPerson=false;
   el('camera').textContent='View · Chase';
@@ -1009,7 +1069,10 @@ function tick(now){
   sun.target.position.set(position.x,0,position.z);
   sun.position.copy(sunOffset).add(sun.target.position);
   placeCamera(dt);
-  if(!indoors)mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
+  if(!indoors){
+    updateTraffic((performance.timeOrigin+now)/1000);
+    mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
+  }
   renderer.render(indoors?lobby.scene:scene,camera);
   updatePeers(dt);
   requestAnimationFrame(tick);
@@ -1113,7 +1176,8 @@ async function syncPeers(){
         peer.model.position.set(player.x,player.y,player.z);
         peers.set(player.id,peer);
       }
-      peer.label.textContent=config.name+' · '+player.id.slice(-4).toUpperCase()+(player.team?' · '+player.team.name:'');
+      peer.model.userData.followName=config.name+' · '+player.id.slice(-4).toUpperCase();
+      peer.label.textContent=peer.model.userData.followName+(player.team?' · '+player.team.name:'');
       receiveSnapshot(peer,player,performance.now());
       peer.grounded=player.grounded??player.y<=landingHeight+.1;
     }
