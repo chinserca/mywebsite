@@ -14,9 +14,9 @@ window.addEventListener('error',event=>{
   startup.hidden=true;
 },true);
 
-for(const button of [normal,document.getElementById('missionMode')])button.addEventListener('click', () => {
-  if(button.id==='missionMode'){
-    location.search='?mode=mission';
+for(const button of [normal,document.getElementById('missionMode'),document.getElementById('pcMode')])button.addEventListener('click', () => {
+  if(button!==normal){
+    location.search=button.id==='pcMode'?'?mode=pc':'?mode=mission';
     return;
   }
   modes.hidden = true;
@@ -25,7 +25,7 @@ for(const button of [normal,document.getElementById('missionMode')])button.addEv
   (picker.querySelector('#vehicles button') ?? picker.querySelector('h1')).focus();
 });
 
-const inMission=new URLSearchParams(location.search).get('mode')==='mission';
+const inMission=['mission','pc'].includes(new URLSearchParams(location.search).get('mode'));
 if(inMission){
   startup.hidden=true;
 }else{

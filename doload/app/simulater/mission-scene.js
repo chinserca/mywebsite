@@ -20,6 +20,7 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
   let carried=null;
   let objective=null;
   const objectiveMarker=mesh(new THREE.TorusGeometry(3.1,.14,10,36),0xffe083,0,0,0,group);
+  objectiveMarker.castShadow=false;
   objectiveMarker.material.emissive.setHex(0x916319);
   objectiveMarker.visible=false;
   const markerLabel=document.createElement('span');
@@ -28,6 +29,7 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
   document.body.append(markerLabel);
   const projected=new THREE.Vector3();
   const status=document.getElementById('objectiveStatus');
+  let cargoReadoutTime=0;
 
   function showStatus(message){
     if(status.textContent!==message)status.textContent=message;
@@ -37,6 +39,7 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
     const byDistance=[...missionPads].sort(([ax,az],[bx,bz])=>
       Math.hypot(ax-position.x,az-position.z)-Math.hypot(bx-position.x,bz-position.z));
     if(kind==='cargo'){
+      cargoReadoutTime=Infinity;
       const source=cargo.reduce((nearest,crate)=>!nearest||crate.position.distanceTo(position)<nearest.position.distanceTo(position)?crate:nearest,null);
       objective={kind,source,target:byDistance[1]};
       return;
@@ -73,13 +76,23 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
     objectiveMarker.position.set(x,y,z);
     objectiveMarker.rotation.x=horizontal?-Math.PI/2:0;
     objectiveMarker.visible=true;
+    if(isCargo){
+      markerLabel.hidden=true;
+      cargoReadoutTime+=dt;
+      if(cargoReadoutTime<.15)return;
+      cargoReadoutTime=0;
+      const distance=Math.round(Math.hypot(position.x-x,position.z-z));
+      const bearing=headings[(Math.round(Math.atan2(x-position.x,position.z-z)/(Math.PI/4))+8)%8];
+      showStatus(collecting?`Pick up marked cargo · ${distance} m ${bearing} · Right-click within 14 m`
+        :`Land and drop cargo · ${distance} m ${bearing} · Right-click after landing`);
+      return;
+    }
     const step=objective.index+1;
     const labels={
       survey:`Survey ${step}/3`,
       sprint:`Sprint gate ${step}/4`,
       relay:`Relay station ${step}/2`,
-      rescue:'Rescue landing pad',
-      cargo:collecting?'Pick up marked cargo':'Land and drop cargo'
+      rescue:'Rescue landing pad'
     };
     markerLabel.textContent=labels[kind];
     projected.copy(objectiveMarker.position).project(camera);
@@ -93,8 +106,7 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
       survey:`${y} m altitude`,
       sprint:`${y} m altitude · ${objective.index?`${Math.ceil(objective.remaining)} s left`:'timer starts at gate 1'}`,
       relay:`${y} m altitude · Hover ${objective.hold.toFixed(1)}/${signalHoldSeconds} s`,
-      rescue:`Land and hold ${objective.hold.toFixed(1)}/${rescueHoldSeconds} s`,
-      cargo:collecting?'Right-click within 14 m':'Right-click to drop after landing'
+      rescue:`Land and hold ${objective.hold.toFixed(1)}/${rescueHoldSeconds} s`
     };
     showStatus(`${labels[kind]} · ${distance} m${bearing} · ${details[kind]}`);
   }

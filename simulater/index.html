@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Air &amp; Road Simulator</title>
-<link rel="stylesheet" href="style.css?v=chat">
+<title>Simulator</title>
+<link rel="stylesheet" href="style.css?v=pc-build">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -17,11 +17,11 @@
  <div id="bootText" role="status"><p id="bootUser"></p><p id="bootStart"></p></div>
 </section>
 <main id="modePicker" hidden aria-labelledby="modeTitle">
- <h1 id="modeTitle">Air &amp; Road Simulator</h1>
- <div class="mode-buttons"><button id="normalMode" type="button">Normal</button><button id="missionMode" type="button">Mission</button></div>
+ <h1 id="modeTitle">Simulator</h1>
+ <div class="mode-buttons"><button id="normalMode" type="button">Normal</button><button id="missionMode" type="button">Mission</button><button id="pcMode" type="button">Build a PC</button></div>
 </main>
 <main id="picker" hidden>
- <h1>Air &amp; Road Simulator</h1>
+ <h1>Simulator</h1>
  <p>Pick a vehicle to explore the city or follow the checkpoints.</p>
  <div id="vehicles"></div>
  <p id="error" role="status"></p>
@@ -84,7 +84,34 @@
 <div id="workshopBench" hidden></div>
 <button id="closeWorkshop">Back to vehicles</button>
 </dialog>
-<script src="startup.js?v=load-errors" defer></script>
-<script type="module" src="simulator.js?v=city-targets"></script>
+<section id="pcHud" hidden aria-label="PC build controls">
+ <h1>Build a PC</h1>
+ <p>WASD to walk · Arrow keys or drag to look</p>
+ <div class="buttons"><button id="pcComputer">Use computer</button><button id="pcPower" hidden>Power cable</button><button id="pcNetwork" hidden>Wi‑Fi cable</button></div>
+ <div id="pcOutlets" class="buttons" hidden></div>
+ <p id="pcStatus" role="status">Use the computer to shop for a PC bundle.</p>
+</section>
+<dialog id="pcDesktop" aria-labelledby="pcDesktopTitle">
+ <h2 id="pcDesktopTitle">Computer</h2>
+ <div class="buttons"><button id="pcShop" aria-pressed="true">Shop</button><button id="pcApps" aria-pressed="false">PC Apps</button><button id="pcClose">Back to room</button></div>
+ <section id="pcStore">
+  <h3>PC bundle</h3>
+  <form id="pcBundle">
+   <label>Processor <select name="cpu"><option>6-core processor</option><option>8-core processor</option></select></label>
+   <label>Graphics <select name="gpu"><option>8 GB graphics card</option><option>16 GB graphics card</option></select></label>
+   <label>Memory <select name="ram"><option>16 GB RAM</option><option>32 GB RAM</option></select></label>
+   <label>Storage <select name="storage"><option>1 TB SSD</option><option>2 TB SSD</option></select></label>
+   <p>Includes a power cable and a Wi‑Fi network cable.</p>
+   <button id="pcBuy" type="submit">Buy bundle</button>
+  </form>
+ </section>
+ <section id="pcSoftware" hidden>
+  <h3>System information</h3>
+  <p id="pcAppStatus" role="status"></p>
+  <ul id="pcParts"></ul>
+ </section>
+</dialog>
+<script src="startup.js?v=pc-build" defer></script>
+<script type="module" src="simulator.js?v=pc-build"></script>
 </body>
 </html>

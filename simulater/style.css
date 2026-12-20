@@ -87,3 +87,11 @@ h1 { margin: 0; }
 #chatText { min-width:0; flex:1; padding:9px; border:1px solid #6589a3; border-radius:6px; color:#fff; background:#1e3c53; font:inherit; }
 #chatStatus { font-size:.8rem; margin:.5em 0 0; }
 #bootError{position:fixed;z-index:20;top:64px;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:calc(100% - 24px);padding:12px 16px;border-radius:8px;background:#102830;color:#fff}
+
+#pcHud{position:fixed;z-index:2;top:64px;left:12px;width:min(370px,calc(100vw - 24px));padding:13px;border-radius:12px;background:#12283aeb;color:#f2f7ff}
+#pcHud h1{font-size:19px;margin:0}
+#pcHud p{margin:8px 0}
+#pcOutlets{margin-top:8px}
+#pcDesktop{width:min(460px,calc(100vw - 24px));max-height:85vh}
+#pcBundle label{display:grid;grid-template-columns:1fr 1.35fr;align-items:center;gap:10px;margin:10px 0}
+#pcDesktop button[aria-pressed=true],#pcHud button[aria-pressed=true]{background:#266184}

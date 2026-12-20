@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import {startPcBuild} from './pc-build.js';
 import {createCityTraffic} from './city-traffic.js';
 import {setupChat} from './chat.js?v=player-follow';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
-import {createMissionScene} from './mission-scene.js?v=city-targets';
+import {createMissionScene} from './mission-scene.js?v=cargo-readout';
 import {blocksMotion, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=lobby';
 import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
@@ -12,6 +13,13 @@ import {setupSound} from './sound.js?v=recorded-rotors';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js';
 
+if(new URLSearchParams(location.search).get('mode')==='pc'){
+  startPcBuild();
+}else{
+  startFlight();
+}
+
+function startFlight(){
 const el = id => document.getElementById(id);
 const missionMode=new URLSearchParams(location.search).get('mode')==='mission';
 const sound=setupSound(el('sound'));
@@ -1273,3 +1281,4 @@ if(missionMode){
   choose(missionDrones[0]);
 }
 void syncPeers();
+}

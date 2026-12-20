@@ -1,0 +1,245 @@
+import * as THREE from 'three';
+
+export function startPcBuild(){
+  const el=id=>document.getElementById(id);
+  const hud=el('pcHud'),status=el('pcStatus'),desktop=el('pcDesktop');
+  const shop=el('pcStore'),apps=el('pcSoftware'),bundleForm=el('pcBundle');
+  const outletControls=el('pcOutlets');
+  const scene=new THREE.Scene();
+  scene.background=new THREE.Color(0xcedeeb);
+  scene.add(new THREE.HemisphereLight(0xf3f8ff,0xc4ab94,2.35));
+  const sun=new THREE.DirectionalLight(0xffead2,2.5);
+  sun.position.set(-5,8,4);
+  scene.add(sun);
+  const renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;
+  renderer.domElement.setAttribute('aria-label','First-person computer room');
+  el('world').append(renderer.domElement);
+  const camera=new THREE.PerspectiveCamera(62,1,.04,55);
+  camera.position.set(0,1.65,3.25);
+  camera.rotation.order='YXZ';
+  let yaw=0,pitch=-.09,selectedCable=null,bundle=null;
+  const attached={power:null,network:null};
+  const targets=[];
+  const cableColors={power:0x222732,network:0x2174aa};
+  const labels={power:'Power',network:'Wi‑Fi'};
+  const money=1600;
+  const keys=new Set();
+  const formOptions=[...bundleForm.querySelectorAll('select')];
+  const buy=el('pcBuy');
+  const box=(w,h,d,color,x,y,z,parent=scene)=>{
+    const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,roughness:.72}));
+    mesh.position.set(x,y,z);
+    parent.add(mesh);
+    return mesh;
+  };
+  function label(value,x,y,z,w,h=0.23){
+    const surface=document.createElement('canvas');
+    surface.width=512;
+    surface.height=128;
+    const ctx=surface.getContext('2d');
+    ctx.fillStyle='#283645';
+    ctx.font='600 72px system-ui';
+    ctx.textAlign='center';
+    ctx.textBaseline='middle';
+    ctx.fillText(value,256,64,490);
+    const texture=new THREE.CanvasTexture(surface);
+    texture.colorSpace=THREE.SRGBColorSpace;
+    const mesh=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false}));
+    mesh.position.set(x,y,z);
+    scene.add(mesh);
+  }
+
+  box(12,.2,11,0xa87b51,0,-.1,0);
+  for(let x=-5.7;x<6;x+=.33)box(.012,.002,11,0x775636,x,.001,0);
+  box(12,.15,11,0xe7ded3,0,3.4,0);
+  box(12,3.4,.17,0xd7c6b4,0,1.7,5.48);
+  box(12,3.4,.17,0xd7c6b4,0,1.7,-5.48);
+  box(.17,3.4,11,0xc9d1d0,5.98,1.7,0);
+  box(.17,3.4,11,0xc9d1d0,-5.98,1.7,0);
+  box(3.8,1.62,.03,0x688b9c,-3.45,2.07,-5.37);
+  for(const x of [-5.33,-3.45,-1.56])box(.055,1.68,.1,0xe7ddd0,x,2.07,-5.31);
+  box(3.88,.07,.23,0xe7ddd0,-3.45,1.26,-5.28);
+  box(3.85,.055,.1,0xe7ddd0,-3.45,2.07,-5.32);
+  box(4.5,.012,2.85,0x687b79,0,.01,.55);
+  box(.66,.14,3.3,0xfff5dc,0,3.3,-.3);
+  box(3.5,.12,1.23,0x795538,0,.86,-2.75);
+  for(const x of [-1.56,1.56])for(const z of [-3.23,-2.26])box(.11,.82,.11,0x31353a,x,.41,z);
+  box(1.02,.037,.31,0x3c414c,-.65,.94,-2.42);
+  box(.2,.065,.29,0x424b52,.09,.95,-2.41);
+  box(.085,.32,.1,0x353944,-.58,1.07,-3.05);
+  box(.5,.05,.3,0x343942,-.58,.945,-3.01);
+  const monitor=box(1.44,.82,.09,0x25353f,-.58,1.6,-3.07);
+  const screen=box(1.32,.70,.012,0x2b6b86,-.58,1.6,-3.017);
+  screen.material.emissive.setHex(0x1f4353);
+  label('SHOP  /  PC APPS',-.58,1.6,-3.006,1.22,.29);
+  targets.push(monitor,screen);
+  monitor.userData.computer=screen.userData.computer=true;
+  const tower=box(.65,1.04,.82,0x28313a,1.12,1.44,-2.84);
+  tower.visible=false;
+  const indicator=box(.13,.05,.013,0x5ee1b4,1.12,1.74,-2.424);
+  indicator.visible=false;
+
+  function connect(port){
+    if(!selectedCable){status.textContent='Select a cable to connect first.';return;}
+    if(port.kind!==selectedCable){
+      status.textContent='That outlet takes the '+labels[port.kind]+' cable.';
+      return;
+    }
+    if(!attached[port.kind]){
+      const start=new THREE.Vector3(port.kind==='power'?1:1.25,1.05,-3.24);
+      const end=new THREE.Vector3(port.x,port.y,-5.29);
+      const path=new THREE.CatmullRomCurve3([start,new THREE.Vector3(start.x,.08,-3.55),new THREE.Vector3(port.x,.08,-4.9),end]);
+      scene.add(new THREE.Mesh(new THREE.TubeGeometry(path,24,.023,6,false),new THREE.MeshStandardMaterial({color:cableColors[port.kind]})));
+      port.mesh.material.color.setHex(0x3fa687);
+      port.button.textContent=labels[port.kind]+' '+port.number+' ✓';
+      attached[port.kind]=port;
+    }
+    const ready=attached.power&&attached.network;
+    indicator.visible=!!attached.power;
+    selectCable(null);
+    status.textContent=ready?'PC ready. Open PC Apps on the computer.'
+      :labels[port.kind]+' connected. Select the remaining cable.';
+  }
+  for(const [row,kind] of ['power','network'].entries()){
+    const y=1.67-row*.48;
+    label(kind==='power'?'POWER':'WI‑FI / NETWORK',.8,y,-5.32,1.5);
+    for(let number=1;number<=5;number++){
+      const x=2+number*.55;
+      const plate=box(.39,.32,.11,kind==='power'?0xeeece4:0xc4dbe4,x,y,-5.34);
+      box(.13,.10,.018,0x303844,x,y,-5.273);
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent=labels[kind]+' '+number;
+      const port={kind,number,x,y,mesh:plate,button};
+      button.onclick=()=>connect(port);
+      plate.userData.port=port;
+      outletControls.append(button);
+      targets.push(plate);
+    }
+  }
+
+  const cableButtons={power:el('pcPower'),network:el('pcNetwork')};
+  function selectCable(kind){
+    selectedCable=kind;
+    outletControls.hidden=!kind;
+    for(const [name,button] of Object.entries(cableButtons)){
+      button.setAttribute('aria-pressed',String(name===kind));
+      button.disabled=!!attached[name];
+    }
+    if(kind)status.textContent='Choose a wall outlet for the '+labels[kind]+' cable.';
+  }
+  for(const [kind,button] of Object.entries(cableButtons))button.onclick=()=>selectCable(kind);
+  function showApps(open){
+    shop.hidden=open;
+    apps.hidden=!open;
+    el('pcShop').setAttribute('aria-pressed',String(!open));
+    el('pcApps').setAttribute('aria-pressed',String(open));
+    if(open){
+      el('pcAppStatus').textContent=!bundle?'Buy a PC bundle in Shop first.'
+        :!attached.power?'Connect a power cable to start your PC.'
+        :!attached.network?'PC powered on. Connect the Wi‑Fi cable to bring it online.':'PC powered on and network connected.';
+    }
+  }
+  function openComputer(){
+    keys.clear();
+    showApps(!!bundle);
+    desktop.showModal();
+  }
+  el('pcComputer').onclick=openComputer;
+  el('pcShop').onclick=()=>showApps(false);
+  el('pcApps').onclick=()=>showApps(true);
+  el('pcClose').onclick=()=>desktop.close();
+  const price=()=>800+formOptions.reduce((sum,select)=>sum+select.selectedIndex*150,0);
+  const updatePrice=()=>{buy.textContent='Buy bundle · '+price()+' credits';};
+  bundleForm.onchange=updatePrice;
+  updatePrice();
+  bundleForm.onsubmit=event=>{
+    event.preventDefault();
+    if(bundle)return;
+    bundle=Array.from(new FormData(bundleForm).values());
+    buy.disabled=true;
+    buy.textContent='Purchased · '+(money-price())+' credits left';
+    for(const select of formOptions)select.disabled=true;
+    const parts=bundle.map(part=>{
+      const item=document.createElement('li');
+      item.textContent=part;
+      return item;
+    });
+    el('pcParts').replaceChildren(...parts);
+    tower.visible=true;
+    for(const button of Object.values(cableButtons))button.hidden=false;
+    desktop.close();
+    status.textContent='Bundle installed on the desk. Choose a cable to start wiring.';
+  };
+
+  const ray=new THREE.Raycaster();
+  const pointer=new THREE.Vector2();
+  let drag=null;
+  const canvas=renderer.domElement;
+  canvas.style.touchAction='none';
+  canvas.addEventListener('pointerdown',event=>{
+    if(desktop.open)return;
+    drag={x:event.clientX,y:event.clientY,moved:false};
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove',event=>{
+    if(!drag)return;
+    const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+    if(Math.abs(dx)+Math.abs(dy)<3&&!drag.moved)return;
+    drag={x:event.clientX,y:event.clientY,moved:true};
+    yaw-=dx*.006;
+    pitch=THREE.MathUtils.clamp(pitch-dy*.006,-1.3,1.3);
+  });
+  canvas.addEventListener('pointercancel',()=>{drag=null;});
+  canvas.addEventListener('pointerup',event=>{
+    if(!drag)return;
+    const moved=drag.moved;
+    drag=null;
+    if(moved)return;
+    const rect=canvas.getBoundingClientRect();
+    pointer.set((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2);
+    ray.setFromCamera(pointer,camera);
+    const hit=ray.intersectObjects(targets,false)[0]?.object;
+    if(hit?.userData.computer)openComputer();
+    else if(hit?.userData.port)connect(hit.userData.port);
+  });
+  const controls=['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'];
+  addEventListener('keydown',event=>{
+    if(desktop.open||event.target.closest?.('button,select,input,a'))return;
+    const key=event.key.toLowerCase();
+    if(!controls.includes(key))return;
+    keys.add(key);
+    event.preventDefault();
+  });
+  addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
+  addEventListener('blur',()=>keys.clear());
+  function resize(){
+    camera.aspect=innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth,innerHeight);
+  }
+  let last=performance.now();
+  renderer.setAnimationLoop(now=>{
+    const dt=Math.min(.05,(now-last)/1000);
+    last=now;
+    yaw+=(Number(keys.has('arrowleft'))-Number(keys.has('arrowright')))*dt*1.7;
+    pitch=THREE.MathUtils.clamp(pitch+(Number(keys.has('arrowup'))-Number(keys.has('arrowdown')))*dt*1.45,-1.3,1.3);
+    const forward=Number(keys.has('w'))-Number(keys.has('s'));
+    const side=Number(keys.has('d'))-Number(keys.has('a'));
+    const x=THREE.MathUtils.clamp(camera.position.x+(side*Math.cos(yaw)-forward*Math.sin(yaw))*dt*2.6,-5.6,5.6);
+    const z=THREE.MathUtils.clamp(camera.position.z-(forward*Math.cos(yaw)+side*Math.sin(yaw))*dt*2.6,-5.1,5.1);
+    if(!(Math.abs(x)<2.05&&z>-3.65&&z<-1.85)){
+      camera.position.x=x;
+      camera.position.z=z;
+    }
+    camera.rotation.set(pitch,yaw,0,'YXZ');
+    renderer.render(scene,camera);
+  });
+  addEventListener('resize',resize);
+  resize();
+  el('startup').hidden=true;
+  el('world').removeAttribute('aria-hidden');
+  hud.hidden=false;
+}
