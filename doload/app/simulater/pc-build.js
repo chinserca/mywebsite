@@ -20,11 +20,14 @@ export function startPcBuild(){
   camera.position.set(0,1.65,3.25);
   camera.rotation.order='YXZ';
   let yaw=0,pitch=-.09,selectedCable=null,bundle=null;
+  let credits=4200,caseOpen=true,powered=false,workSeconds=0;
+  const installed=new Set();
+  const componentNames=['Processor','Graphics card','Memory','SSD'];
+  const installOrder=[0,2,3,1];
   const attached={power:null,network:null};
   const targets=[];
   const cableColors={power:0x222732,network:0x2174aa};
   const labels={power:'Power',network:'Wi‑Fi'};
-  const money=1600;
   const keys=new Set();
   const formOptions=[...bundleForm.querySelectorAll('select')];
   const buy=el('pcBuy');
@@ -76,10 +79,94 @@ export function startPcBuild(){
   label('SHOP  /  PC APPS',-.58,1.6,-3.006,1.22,.29);
   targets.push(monitor,screen);
   monitor.userData.computer=screen.userData.computer=true;
-  const tower=box(.65,1.04,.82,0x28313a,1.12,1.44,-2.84);
+  const tower=new THREE.Group();
+  tower.position.set(1.12,.92,-2.84);
   tower.visible=false;
+  scene.add(tower);
+  const casePart=(w,h,d,color,x,y,z)=>box(w,h,d,color,x,y,z,tower);
+  casePart(.69,.08,.84,0x20262d,0,.04,0);
+  casePart(.69,.08,.84,0x20262d,0,1.03,0);
+  casePart(.055,1,.84,0x262e37,-.32,.52,0);
+  casePart(.69,1,.05,0x28313a,0,.52,-.4);
+  casePart(.62,.9,.025,0x315a4f,0,.55,-.355);
+  casePart(.27,.22,.28,0x39424c,-.15,.15,-.095);
+  const cover=casePart(.69,1,.045,0x293541,0,.53,.41);
+  cover.material.transparent=true;
+  cover.material.opacity=.52;
+  cover.material.depthWrite=false;
+  cover.visible=false;
+  for(const x of [-.32,.32])casePart(.045,1.02,.045,0x323b47,x,.52,.41);
+  const components=[
+    casePart(.22,.21,.13,0xa8b1bd,-.09,.72,-.24),
+    casePart(.53,.14,.31,0x222c3b,0,.40,-.18),
+    casePart(.083,.35,.09,0x4b87b4,.16,.73,-.26),
+    casePart(.22,.075,.12,0x59a58b,.12,.55,-.26)
+  ];
+  for(const item of components)item.visible=false;
+  const heatsink=casePart(.24,.23,.13,0x71818d,-.09,.72,-.12);
+  heatsink.visible=false;
+  const fan=new THREE.Group();
+  fan.position.set(-.09,.72,-.034);
+  tower.add(fan);
+  for(let blade=0;blade<5;blade++){
+    const vane=box(.035,.097,.011,0x202b36,0,0,0,fan);
+    const angle=blade*Math.PI*2/5;
+    vane.position.set(Math.cos(angle)*.048,Math.sin(angle)*.048,0);
+    vane.rotation.z=angle;
+  }
+  fan.visible=false;
   const indicator=box(.13,.05,.013,0x5ee1b4,1.12,1.74,-2.424);
   indicator.visible=false;
+  box(1.9,.035,.45,0xc3a27b,1.05,2.47,-5.08);
+  for(const x of [.42,.62,.82,1.02])box(.13,.29,.28,0x506575,x,2.63,-5.11);
+  const creditReadout=el('pcCredits'),assembly=el('pcAssembly'),powerSwitch=el('pcSwitch');
+
+  function showCredits(){
+    creditReadout.textContent=credits.toLocaleString()+' credits'+(powered?' · earning 25/sec':'');
+  }
+  function install(index){
+    if(!caseOpen||powered)return;
+    if(index!==installOrder[installed.size]){
+      status.textContent='Install '+componentNames[installOrder[installed.size]]+' next.';
+      return;
+    }
+    installed.add(index);
+    components[index].visible=true;
+    if(index===0){heatsink.visible=true;fan.visible=true;}
+    installButtons[index].disabled=true;
+    if(installed.size===components.length){
+      status.textContent='All parts installed. Close the case and connect the power cable.';
+    }else status.textContent=componentNames[index]+' installed. Install '+componentNames[installOrder[installed.size]]+' next.';
+  }
+  const installButtons=componentNames.map((name,index)=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.textContent='Install '+name;
+    button.onclick=()=>install(index);
+    assembly.append(button);
+    return button;
+  });
+  el('pcCase').onclick=()=>{
+    if(powered){status.textContent='Power off before opening the case.';return;}
+    caseOpen=!caseOpen;
+    cover.visible=!caseOpen;
+    assembly.hidden=!caseOpen;
+    el('pcCase').textContent=caseOpen?'Close case':'Open case';
+  };
+  powerSwitch.onclick=()=>{
+    if(!powered){
+      if(installed.size<components.length){status.textContent='Install all four components before starting the PC.';return;}
+      if(caseOpen){status.textContent='Close the case before powering on.';return;}
+      if(!attached.power){status.textContent='Connect the power cable before starting the PC.';return;}
+    }
+    powered=!powered;
+    workSeconds=0;
+    indicator.visible=powered;
+    powerSwitch.textContent=powered?'Power off':'Power on';
+    status.textContent=powered?'PC running. Workloads earn credits while this mode is open.':'PC shut down.';
+    showCredits();
+  };
+  showCredits();
 
   function connect(port){
     if(!selectedCable){status.textContent='Select a cable to connect first.';return;}
@@ -97,9 +184,8 @@ export function startPcBuild(){
       attached[port.kind]=port;
     }
     const ready=attached.power&&attached.network;
-    indicator.visible=!!attached.power;
     selectCable(null);
-    status.textContent=ready?'PC ready. Open PC Apps on the computer.'
+    status.textContent=ready?'Both cables connected. Finish assembly and use the power switch.'
       :labels[port.kind]+' connected. Select the remaining cable.';
   }
   for(const [row,kind] of ['power','network'].entries()){
@@ -138,7 +224,7 @@ export function startPcBuild(){
     el('pcApps').setAttribute('aria-pressed',String(open));
     if(open){
       el('pcAppStatus').textContent=!bundle?'Buy a PC bundle in Shop first.'
-        :!attached.power?'Connect a power cable to start your PC.'
+        :!powered?'Finish assembly, connect power, and switch on the PC.'
         :!attached.network?'PC powered on. Connect the Wi‑Fi cable to bring it online.':'PC powered on and network connected.';
     }
   }
@@ -151,16 +237,19 @@ export function startPcBuild(){
   el('pcShop').onclick=()=>showApps(false);
   el('pcApps').onclick=()=>showApps(true);
   el('pcClose').onclick=()=>desktop.close();
-  const price=()=>800+formOptions.reduce((sum,select)=>sum+select.selectedIndex*150,0);
+  const upgradePrices=[380,720,230,290];
+  const price=()=>2350+formOptions.reduce((sum,select,index)=>sum+select.selectedIndex*upgradePrices[index],0);
   const updatePrice=()=>{buy.textContent='Buy bundle · '+price()+' credits';};
   bundleForm.onchange=updatePrice;
   updatePrice();
   bundleForm.onsubmit=event=>{
     event.preventDefault();
     if(bundle)return;
+    credits-=price();
+    showCredits();
     bundle=Array.from(new FormData(bundleForm).values());
     buy.disabled=true;
-    buy.textContent='Purchased · '+(money-price())+' credits left';
+    buy.textContent='Purchased';
     for(const select of formOptions)select.disabled=true;
     const parts=bundle.map(part=>{
       const item=document.createElement('li');
@@ -169,9 +258,10 @@ export function startPcBuild(){
     });
     el('pcParts').replaceChildren(...parts);
     tower.visible=true;
+    el('pcCaseControls').hidden=assembly.hidden=false;
     for(const button of Object.values(cableButtons))button.hidden=false;
     desktop.close();
-    status.textContent='Bundle installed on the desk. Choose a cable to start wiring.';
+    status.textContent='Bundle delivered. Install the processor first.';
   };
 
   const ray=new THREE.Raycaster();
@@ -224,6 +314,15 @@ export function startPcBuild(){
   renderer.setAnimationLoop(now=>{
     const dt=Math.min(.05,(now-last)/1000);
     last=now;
+    if(powered){
+      fan.rotation.z+=dt*31;
+      workSeconds+=dt;
+      if(workSeconds>=1){
+        workSeconds-=1;
+        credits+=25;
+        showCredits();
+      }
+    }
     yaw+=(Number(keys.has('arrowleft'))-Number(keys.has('arrowright')))*dt*1.7;
     pitch=THREE.MathUtils.clamp(pitch+(Number(keys.has('arrowup'))-Number(keys.has('arrowdown')))*dt*1.45,-1.3,1.3);
     const forward=Number(keys.has('w'))-Number(keys.has('s'));
