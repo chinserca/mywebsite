@@ -117,6 +117,9 @@
    <h3 id="pcTrainingTitle">Training lab</h3>
    <label for="pcTrainingJob">Practice dataset</label>
    <select id="pcTrainingJob"></select>
+   <label for="pcTrainingProfile">Performance profile</label>
+   <select id="pcTrainingProfile"><option value="quiet">Quiet</option><option value="balanced" selected>Balanced</option><option value="boost">Boost</option></select>
+   <p id="pcTrainingCareer"></p>
    <p><progress id="pcTrainingProgress" aria-label="Training examples processed" max="48" value="0"></progress></p>
    <p id="pcTrainingScore" role="status">Complete your PC to start training.</p>
    <div class="buttons"><button id="pcTrain" type="button">Start training</button><button id="pcCooling" type="button">Upgrade cooling · 500 credits</button></div>
@@ -124,6 +127,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=pc-build" defer></script>
-<script type="module" src="simulator.js?v=pc-training"></script>
+<script type="module" src="simulator.js?v=pc-contracts"></script>
 </body>
 </html>

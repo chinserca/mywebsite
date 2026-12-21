@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import {createTrainingRun,trainingJobs} from './pc-training.js';
+import {createTrainingRun,trainingJobs} from './pc-training.js?v=contracts';
+
+const profiles={quiet:{speed:.72,heat:62},balanced:{speed:1,heat:88},boost:{speed:1.65,heat:106}};
 
 export function startPcBuild(){
   const el=id=>document.getElementById(id);
@@ -124,22 +126,36 @@ export function startPcBuild(){
   for(const x of [.42,.62,.82,1.02])box(.13,.29,.28,0x506575,x,2.63,-5.11);
   const creditReadout=el('pcCredits'),assembly=el('pcAssembly'),powerSwitch=el('pcSwitch');
   const jobMenu=el('pcTrainingJob'),trainButton=el('pcTrain'),coolingButton=el('pcCooling');
+  const profileMenu=el('pcTrainingProfile'),careerStatus=el('pcTrainingCareer');
   const trainingScore=el('pcTrainingScore'),trainingProgress=el('pcTrainingProgress'),thermalReadout=el('pcThermal');
   for(const [index,job] of trainingJobs.entries()){
     jobMenu.add(new Option(job.name+' · '+job.reward+' credits',index));
   }
 
   function updateTrainingControls(){
-    trainButton.disabled=!powered||!attached.network||!!training;
+    for(const [index,option] of [...jobMenu.options].entries()){
+      const job=trainingJobs[index];
+      const required=job.requires??0;
+      option.disabled=completed.size<required;
+      const suffix=option.disabled?' · complete '+required+' jobs to unlock':completed.has(index)?' · completed':' · '+job.reward+' credits';
+      const title=job.name+suffix;
+      if(option.textContent!==title)option.textContent=title;
+    }
+    const progress=completed.size+' of '+trainingJobs.length+' jobs completed';
+    if(careerStatus.textContent!==progress)careerStatus.textContent=progress;
+    trainButton.disabled=!powered||!attached.network||!!training||jobMenu.selectedOptions[0]?.disabled;
     jobMenu.disabled=!!training;
     coolingButton.disabled=!bundle||cooling||credits<500;
   }
+  jobMenu.onchange=updateTrainingControls;
   trainButton.onclick=()=>{
-    if(!powered||!attached.network||training)return;
+    if(trainButton.disabled)return;
     const index=Number(jobMenu.value);
-    training={index,run:createTrainingRun(trainingJobs[index])};
+    const job=trainingJobs[index];
+    training={index,run:createTrainingRun(job),examples:job.examples??48};
     trainingTime=0;
     trainingProgress.value=0;
+    trainingProgress.max=training.examples;
     trainingScore.textContent='Training on the selected dataset…';
     updateTrainingControls();
   };
@@ -356,21 +372,26 @@ export function startPcBuild(){
   renderer.setAnimationLoop(now=>{
     const dt=Math.min(.05,(now-last)/1000);
     last=now;
-    const targetTemperature=!powered?26:training?(cooling?61:88):(cooling?36:43);
+    const profile=profiles[profileMenu.value];
+    const targetTemperature=!powered?26:training?profile.heat-(cooling?27:0):(cooling?36:43);
     temperature+=(targetTemperature-temperature)*Math.min(1,dt*.15);
     const degrees=Math.round(temperature);
     const throttled=degrees>=76;
     const thermalText=degrees+' °C'+(training&&throttled?' · thermal throttling':'');
     if(thermalReadout.textContent!==thermalText)thermalReadout.textContent=thermalText;
+    if(training&&degrees>=96){
+      powerSwitch.click();
+      trainingScore.textContent='Thermal shutdown. Switch to Quiet or upgrade cooling before retrying.';
+    }
     if(training){
-      trainingTime+=dt*(throttled?.5:1);
+      trainingTime+=dt*profile.speed*(throttled?.55:1);
       if(trainingTime>=.27){
         trainingTime-=.27;
-        const {index,run}=training;
+        const {index,run,examples}=training;
         run.step();
         trainingProgress.value=run.samples;
         const accuracy=run.score();
-        if(run.samples===48){
+        if(run.samples===examples){
           const reward=completed.has(index)?0:trainingJobs[index].reward;
           completed.add(index);
           credits+=reward;
@@ -378,7 +399,7 @@ export function startPcBuild(){
           trainingScore.textContent='Run complete · '+accuracy+'% validation accuracy'+(reward?' · +'+reward+' credits':' · reward already earned');
           showCredits();
         }else if(accuracy!==null){
-          trainingScore.textContent=run.samples+' / 48 examples · '+accuracy+'% validation accuracy';
+          trainingScore.textContent=run.samples+' / '+examples+' examples · '+accuracy+'% validation accuracy';
         }
       }
     }
