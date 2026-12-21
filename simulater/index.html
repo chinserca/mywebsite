@@ -89,6 +89,7 @@
  <p>WASD to walk · Arrow keys or drag to look</p>
  <div class="buttons"><button id="pcComputer">Use computer</button><button id="pcPower" hidden>Power cable</button><button id="pcNetwork" hidden>Wi‑Fi cable</button></div>
  <p id="pcCredits"></p>
+ <p id="pcThermal" hidden></p>
  <div class="buttons" id="pcCaseControls" hidden><button id="pcCase">Close case</button><button id="pcSwitch">Power on</button></div>
  <div class="buttons" id="pcAssembly" hidden aria-label="Install components"></div>
  <div id="pcOutlets" class="buttons" hidden></div>
@@ -112,9 +113,17 @@
   <h3>System information</h3>
   <p id="pcAppStatus" role="status"></p>
   <ul id="pcParts"></ul>
+  <section aria-labelledby="pcTrainingTitle">
+   <h3 id="pcTrainingTitle">Training lab</h3>
+   <label for="pcTrainingJob">Practice dataset</label>
+   <select id="pcTrainingJob"></select>
+   <p><progress id="pcTrainingProgress" aria-label="Training examples processed" max="48" value="0"></progress></p>
+   <p id="pcTrainingScore" role="status">Complete your PC to start training.</p>
+   <div class="buttons"><button id="pcTrain" type="button">Start training</button><button id="pcCooling" type="button">Upgrade cooling · 500 credits</button></div>
+  </section>
  </section>
 </dialog>
 <script src="startup.js?v=pc-build" defer></script>
-<script type="module" src="simulator.js?v=pc-assembly"></script>
+<script type="module" src="simulator.js?v=pc-training"></script>
 </body>
 </html>

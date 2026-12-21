@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {createTrainingRun,trainingJobs} from './pc-training.js';
 
 export function startPcBuild(){
   const el=id=>document.getElementById(id);
@@ -21,6 +22,8 @@ export function startPcBuild(){
   camera.rotation.order='YXZ';
   let yaw=0,pitch=-.09,selectedCable=null,bundle=null;
   let credits=4200,caseOpen=true,powered=false,workSeconds=0;
+  let training=null,trainingTime=0,temperature=26,cooling=false;
+  const completed=new Set();
   const installed=new Set();
   const componentNames=['Processor','Graphics card','Memory','SSD'];
   const installOrder=[0,2,3,1];
@@ -120,9 +123,40 @@ export function startPcBuild(){
   box(1.9,.035,.45,0xc3a27b,1.05,2.47,-5.08);
   for(const x of [.42,.62,.82,1.02])box(.13,.29,.28,0x506575,x,2.63,-5.11);
   const creditReadout=el('pcCredits'),assembly=el('pcAssembly'),powerSwitch=el('pcSwitch');
+  const jobMenu=el('pcTrainingJob'),trainButton=el('pcTrain'),coolingButton=el('pcCooling');
+  const trainingScore=el('pcTrainingScore'),trainingProgress=el('pcTrainingProgress'),thermalReadout=el('pcThermal');
+  for(const [index,job] of trainingJobs.entries()){
+    jobMenu.add(new Option(job.name+' · '+job.reward+' credits',index));
+  }
+
+  function updateTrainingControls(){
+    trainButton.disabled=!powered||!attached.network||!!training;
+    jobMenu.disabled=!!training;
+    coolingButton.disabled=!bundle||cooling||credits<500;
+  }
+  trainButton.onclick=()=>{
+    if(!powered||!attached.network||training)return;
+    const index=Number(jobMenu.value);
+    training={index,run:createTrainingRun(trainingJobs[index])};
+    trainingTime=0;
+    trainingProgress.value=0;
+    trainingScore.textContent='Training on the selected dataset…';
+    updateTrainingControls();
+  };
+  const caseFan=casePart(.25,.25,.065,0x52778a,.17,.88,-.18);
+  caseFan.visible=false;
+  coolingButton.onclick=()=>{
+    if(!bundle||cooling||credits<500)return;
+    credits-=500;
+    cooling=true;
+    caseFan.visible=true;
+    coolingButton.textContent='Cooling upgraded';
+    showCredits();
+  };
 
   function showCredits(){
     creditReadout.textContent=credits.toLocaleString()+' credits'+(powered?' · earning 25/sec':'');
+    updateTrainingControls();
   }
   function install(index){
     if(!caseOpen||powered)return;
@@ -160,6 +194,10 @@ export function startPcBuild(){
       if(!attached.power){status.textContent='Connect the power cable before starting the PC.';return;}
     }
     powered=!powered;
+    if(!powered&&training){
+      training=null;
+      trainingScore.textContent='Training stopped when the PC shut down.';
+    }else if(powered&&attached.network)trainingScore.textContent='Choose a dataset and start training.';
     workSeconds=0;
     indicator.visible=powered;
     powerSwitch.textContent=powered?'Power off':'Power on';
@@ -185,6 +223,8 @@ export function startPcBuild(){
     }
     const ready=attached.power&&attached.network;
     selectCable(null);
+    updateTrainingControls();
+    if(ready&&powered)trainingScore.textContent='Choose a dataset and start training.';
     status.textContent=ready?'Both cables connected. Finish assembly and use the power switch.'
       :labels[port.kind]+' connected. Select the remaining cable.';
   }
@@ -258,6 +298,8 @@ export function startPcBuild(){
     });
     el('pcParts').replaceChildren(...parts);
     tower.visible=true;
+    thermalReadout.hidden=false;
+    updateTrainingControls();
     el('pcCaseControls').hidden=assembly.hidden=false;
     for(const button of Object.values(cableButtons))button.hidden=false;
     desktop.close();
@@ -314,6 +356,32 @@ export function startPcBuild(){
   renderer.setAnimationLoop(now=>{
     const dt=Math.min(.05,(now-last)/1000);
     last=now;
+    const targetTemperature=!powered?26:training?(cooling?61:88):(cooling?36:43);
+    temperature+=(targetTemperature-temperature)*Math.min(1,dt*.15);
+    const degrees=Math.round(temperature);
+    const throttled=degrees>=76;
+    const thermalText=degrees+' °C'+(training&&throttled?' · thermal throttling':'');
+    if(thermalReadout.textContent!==thermalText)thermalReadout.textContent=thermalText;
+    if(training){
+      trainingTime+=dt*(throttled?.5:1);
+      if(trainingTime>=.27){
+        trainingTime-=.27;
+        const {index,run}=training;
+        run.step();
+        trainingProgress.value=run.samples;
+        const accuracy=run.score();
+        if(run.samples===48){
+          const reward=completed.has(index)?0:trainingJobs[index].reward;
+          completed.add(index);
+          credits+=reward;
+          training=null;
+          trainingScore.textContent='Run complete · '+accuracy+'% validation accuracy'+(reward?' · +'+reward+' credits':' · reward already earned');
+          showCredits();
+        }else if(accuracy!==null){
+          trainingScore.textContent=run.samples+' / 48 examples · '+accuracy+'% validation accuracy';
+        }
+      }
+    }
     if(powered){
       fan.rotation.z+=dt*31;
       workSeconds+=dt;

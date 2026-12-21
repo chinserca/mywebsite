@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {startPcBuild} from './pc-build.js?v=assembly';
+import {startPcBuild} from './pc-build.js?v=training';
 import {createCityTraffic} from './city-traffic.js';
 import {setupChat} from './chat.js?v=player-follow';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
