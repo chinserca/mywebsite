@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {startPcBuild} from './pc-build.js?v=contracts';
+import {startPcBuild} from './pc-build.js?v=workbench';
 import {createCityTraffic} from './city-traffic.js';
 import {setupChat} from './chat.js?v=player-follow';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
@@ -9,7 +9,7 @@ import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=city-refresh';
-import {setupSound} from './sound.js?v=recorded-rotors';
+import {setupSound} from './sound.js?v=startup-beeps';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js';
 
@@ -712,6 +712,7 @@ function resetVehicle(){
   placeCamera(0);
 }
 function choose(config){
+  void sound.startup(config.modelName??config.name);
   leaveLobby();
   if(model){
     scene.remove(model);
@@ -746,7 +747,6 @@ function choose(config){
   el('avoidance').hidden=!config.avoidance;
   if(missionMode&&config.cargo)el('controls').textContent+=' · Right-click a crate to pick up or drop';
   resetVehicle();
-  void sound.startup(config.modelName??config.name);
 }
 for(const config of vehicles){
   const button=document.createElement('button');
@@ -765,6 +765,7 @@ createButton.textContent='Create';
 el('vehicles').append(createButton);
 setupWorkshop(vehicles,choose,config=>vehicleSlots.indexOf(config),missionMode);
 el('garage').onclick=()=>{
+  sound.stopStartup();
   keys.clear();
   clearCourse();
   model.visible=false;

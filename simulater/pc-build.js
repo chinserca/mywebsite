@@ -24,10 +24,12 @@ export function startPcBuild(){
   camera.rotation.order='YXZ';
   let yaw=0,pitch=-.09,selectedCable=null,bundle=null;
   let credits=4200,caseOpen=true,powered=false,workSeconds=0;
+  let heldPart=null,hardwareSpeed=1,hardwareHeat=0;
   let training=null,trainingTime=0,temperature=26,cooling=false;
   const completed=new Set();
   const installed=new Set();
   const componentNames=['Processor','Graphics card','Memory','SSD'];
+  const socketNames=['CPU socket','PCIe slot','RAM slot','SSD slot'];
   const installOrder=[0,2,3,1];
   const attached={power:null,network:null};
   const targets=[];
@@ -108,6 +110,27 @@ export function startPcBuild(){
     casePart(.22,.075,.12,0x59a58b,.12,.55,-.26)
   ];
   for(const item of components)item.visible=false;
+  const partColors=[0xd4dce5,0x6587ba,0x70b4da,0x68c6a2];
+  const tray=new THREE.Group();
+  tray.position.set(.36,1.36,-2.98);
+  tray.visible=false;
+  scene.add(tray);
+  box(.53,.61,.05,0x303b45,0,0,0,tray);
+  const packages=components.map((part,index)=>{
+    const x=(index%2-.5)*.25,y=(.5-Math.floor(index/2))*.27;
+    const item=box(.21,.22,.09,partColors[index],x,y,.065,tray);
+    box(.14,.045,.008,0xf1efe3,0,0,.048,item);
+    item.userData.pickPart=index;
+    return item;
+  });
+  const sockets=components.map((part,index)=>{
+    const {x,y,z}=part.position;
+    const {width,height,depth}=part.geometry.parameters;
+    const socket=casePart(width,height,.025,0x304458,x,y,z+depth/2+.022);
+    socket.userData.socket=index;
+    return socket;
+  });
+
   const heatsink=casePart(.24,.23,.13,0x71818d,-.09,.72,-.12);
   heatsink.visible=false;
   const fan=new THREE.Group();
@@ -174,33 +197,73 @@ export function startPcBuild(){
     creditReadout.textContent=credits.toLocaleString()+' credits'+(powered?' · earning 25/sec':'');
     updateTrainingControls();
   }
+  const socketControls=el('pcSockets');
+  function updateAssembly(){
+    assembly.hidden=!bundle||!caseOpen||installed.size===components.length;
+    socketControls.hidden=assembly.hidden||heldPart===null;
+    for(const [index,button] of pickupButtons.entries()){
+      button.disabled=installed.has(index);
+      button.setAttribute('aria-pressed',String(index===heldPart));
+      socketButtons[index].disabled=installed.has(index);
+      sockets[index].visible=caseOpen&&!installed.has(index);
+      const lit=index===heldPart;
+      sockets[index].material.color.setHex(lit?partColors[index]:0x304458);
+      sockets[index].material.emissive.setHex(lit?0x36545c:0);
+      packages[index].visible=!installed.has(index);
+      packages[index].material.emissive.setHex(lit?0x415860:0);
+    }
+  }
+  function pickPart(index){
+    if(!bundle||!caseOpen||powered||installed.has(index))return;
+    heldPart=index===heldPart?null:index;
+    updateAssembly();
+    status.textContent=heldPart===null?'Choose a part from the tray.'
+      :componentNames[index]+' selected. Fit it into the '+socketNames[index]+'.';
+  }
   function install(index){
-    if(!caseOpen||powered)return;
-    if(index!==installOrder[installed.size]){
-      status.textContent='Install '+componentNames[installOrder[installed.size]]+' next.';
+    if(!bundle||!caseOpen||powered||installed.has(index))return;
+    if(heldPart===null){status.textContent='Pick up a part from the tray first.';return;}
+    if(index!==heldPart){
+      status.textContent=componentNames[heldPart]+' fits the '+socketNames[heldPart]+'.';
+      return;
+    }
+    const next=installOrder[installed.size];
+    if(index!==next){
+      status.textContent='Fit the '+componentNames[next]+' first so you can still reach its slot.';
       return;
     }
     installed.add(index);
+    heldPart=null;
     components[index].visible=true;
     if(index===0){heatsink.visible=true;fan.visible=true;}
-    installButtons[index].disabled=true;
-    if(installed.size===components.length){
-      status.textContent='All parts installed. Close the case and connect the power cable.';
-    }else status.textContent=componentNames[index]+' installed. Install '+componentNames[installOrder[installed.size]]+' next.';
+    updateAssembly();
+    status.textContent=installed.size===components.length
+      ?'All parts installed. Close the case and connect the power cable.'
+      :componentNames[index]+' installed. Pick up '+componentNames[installOrder[installed.size]]+' next.';
   }
-  const installButtons=componentNames.map((name,index)=>{
+  function assemblyButton(label,action,parent){
     const button=document.createElement('button');
     button.type='button';
-    button.textContent='Install '+name;
-    button.onclick=()=>install(index);
-    assembly.append(button);
+    button.textContent=label;
+    button.onclick=action;
+    parent.append(button);
     return button;
-  });
+  }
+  const pickupButtons=componentNames.map((name,index)=>assemblyButton('Pick up '+name,()=>pickPart(index),assembly));
+  const socketButtons=socketNames.map((name,index)=>assemblyButton(name,()=>install(index),socketControls));
+  function approachBench(){
+    camera.position.set(.79,1.65,-1.57);
+    yaw=0;
+    pitch=-.16;
+    keys.clear();
+  }
+  el('pcBench').onclick=approachBench;
   el('pcCase').onclick=()=>{
     if(powered){status.textContent='Power off before opening the case.';return;}
     caseOpen=!caseOpen;
     cover.visible=!caseOpen;
-    assembly.hidden=!caseOpen;
+    heldPart=null;
+    updateAssembly();
     el('pcCase').textContent=caseOpen?'Close case':'Open case';
   };
   powerSwitch.onclick=()=>{
@@ -302,8 +365,11 @@ export function startPcBuild(){
     event.preventDefault();
     if(bundle)return;
     credits-=price();
-    showCredits();
     bundle=Array.from(new FormData(bundleForm).values());
+    hardwareSpeed=1+[.15,.28,.12,.06].reduce((sum,value,index)=>sum+value*formOptions[index].selectedIndex,0);
+    hardwareHeat=5*formOptions[0].selectedIndex+7*formOptions[1].selectedIndex;
+    el('pcCompute').textContent='Training throughput · '+Math.round(hardwareSpeed*100)+'% of base';
+    showCredits();
     buy.disabled=true;
     buy.textContent='Purchased';
     for(const select of formOptions)select.disabled=true;
@@ -313,13 +379,16 @@ export function startPcBuild(){
       return item;
     });
     el('pcParts').replaceChildren(...parts);
-    tower.visible=true;
+    tower.visible=tray.visible=true;
+    targets.push(...packages,...sockets);
     thermalReadout.hidden=false;
     updateTrainingControls();
-    el('pcCaseControls').hidden=assembly.hidden=false;
+    el('pcCaseControls').hidden=false;
+    updateAssembly();
     for(const button of Object.values(cableButtons))button.hidden=false;
     desktop.close();
-    status.textContent='Bundle delivered. Install the processor first.';
+    approachBench();
+    status.textContent='Bundle delivered. Pick up the processor and fit it into the CPU socket.';
   };
 
   const ray=new THREE.Raycaster();
@@ -349,9 +418,11 @@ export function startPcBuild(){
     const rect=canvas.getBoundingClientRect();
     pointer.set((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2);
     ray.setFromCamera(pointer,camera);
-    const hit=ray.intersectObjects(targets,false)[0]?.object;
+    const hit=ray.intersectObjects(targets.filter(target=>target.visible),false)[0]?.object;
     if(hit?.userData.computer)openComputer();
     else if(hit?.userData.port)connect(hit.userData.port);
+    else if(hit?.userData.pickPart!==undefined)pickPart(hit.userData.pickPart);
+    else if(hit?.userData.socket!==undefined)install(hit.userData.socket);
   });
   const controls=['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'];
   addEventListener('keydown',event=>{
@@ -373,7 +444,7 @@ export function startPcBuild(){
     const dt=Math.min(.05,(now-last)/1000);
     last=now;
     const profile=profiles[profileMenu.value];
-    const targetTemperature=!powered?26:training?profile.heat-(cooling?27:0):(cooling?36:43);
+    const targetTemperature=!powered?26:training?profile.heat+hardwareHeat-(cooling?27:0):(cooling?36:43);
     temperature+=(targetTemperature-temperature)*Math.min(1,dt*.15);
     const degrees=Math.round(temperature);
     const throttled=degrees>=76;
@@ -384,7 +455,7 @@ export function startPcBuild(){
       trainingScore.textContent='Thermal shutdown. Switch to Quiet or upgrade cooling before retrying.';
     }
     if(training){
-      trainingTime+=dt*profile.speed*(throttled?.55:1);
+      trainingTime+=dt*profile.speed*hardwareSpeed*(throttled?.55:1);
       if(trainingTime>=.27){
         trainingTime-=.27;
         const {index,run,examples}=training;
