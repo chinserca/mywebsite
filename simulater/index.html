@@ -87,7 +87,7 @@
 <section id="pcHud" hidden aria-label="PC build controls">
  <h1>Build a PC</h1>
  <p>WASD to walk · Arrow keys or drag to look</p>
- <div class="buttons"><button id="pcComputer">Use computer</button><button id="pcPower" hidden>Power cable</button><button id="pcNetwork" hidden>Wi‑Fi cable</button></div>
+ <div class="buttons"><button id="pcComputer">Use computer</button><button id="pcSound" type="button" aria-pressed="true">PC sound: On</button><button id="pcPower" hidden>Power cable</button><button id="pcNetwork" hidden>Wi‑Fi cable</button></div>
  <p id="pcCredits"></p>
  <p id="pcThermal" hidden></p>
  <div class="buttons" id="pcCaseControls" hidden><button id="pcBench">Approach workbench</button><button id="pcCase">Close case</button><button id="pcSwitch">Power on</button></div>
@@ -129,6 +129,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=pc-build" defer></script>
-<script type="module" src="simulator.js?v=workbench-audio"></script>
+<script type="module" src="simulator.js?v=pc-sound"></script>
 </body>
 </html>

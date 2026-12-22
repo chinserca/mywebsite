@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {setupPcSound} from './pc-sound.js';
 import {createTrainingRun,trainingJobs} from './pc-training.js?v=contracts';
 
 const profiles={quiet:{speed:.72,heat:62},balanced:{speed:1,heat:88},boost:{speed:1.65,heat:106}};
@@ -8,6 +9,7 @@ export function startPcBuild(){
   const hud=el('pcHud'),status=el('pcStatus'),desktop=el('pcDesktop');
   const shop=el('pcStore'),apps=el('pcSoftware'),bundleForm=el('pcBundle');
   const outletControls=el('pcOutlets');
+  const sound=setupPcSound(el('pcSound'));
   const scene=new THREE.Scene();
   scene.background=new THREE.Color(0xcedeeb);
   scene.add(new THREE.HemisphereLight(0xf3f8ff,0xc4ab94,2.35));
@@ -216,6 +218,7 @@ export function startPcBuild(){
   function pickPart(index){
     if(!bundle||!caseOpen||powered||installed.has(index))return;
     heldPart=index===heldPart?null:index;
+    sound.play('pickup');
     updateAssembly();
     status.textContent=heldPart===null?'Choose a part from the tray.'
       :componentNames[index]+' selected. Fit it into the '+socketNames[index]+'.';
@@ -233,6 +236,7 @@ export function startPcBuild(){
       return;
     }
     installed.add(index);
+    sound.play('part');
     heldPart=null;
     components[index].visible=true;
     if(index===0){heatsink.visible=true;fan.visible=true;}
@@ -261,18 +265,20 @@ export function startPcBuild(){
   el('pcCase').onclick=()=>{
     if(powered){status.textContent='Power off before opening the case.';return;}
     caseOpen=!caseOpen;
+    sound.play('panel');
     cover.visible=!caseOpen;
     heldPart=null;
     updateAssembly();
     el('pcCase').textContent=caseOpen?'Close case':'Open case';
   };
-  powerSwitch.onclick=()=>{
+  function switchPower(thermal=false){
     if(!powered){
       if(installed.size<components.length){status.textContent='Install all four components before starting the PC.';return;}
       if(caseOpen){status.textContent='Close the case before powering on.';return;}
       if(!attached.power){status.textContent='Connect the power cable before starting the PC.';return;}
     }
     powered=!powered;
+    sound.play(thermal?'thermal':powered?'boot':'off');
     if(!powered&&training){
       training=null;
       trainingScore.textContent='Training stopped when the PC shut down.';
@@ -282,7 +288,8 @@ export function startPcBuild(){
     powerSwitch.textContent=powered?'Power off':'Power on';
     status.textContent=powered?'PC running. Workloads earn credits while this mode is open.':'PC shut down.';
     showCredits();
-  };
+  }
+  powerSwitch.onclick=()=>switchPower();
   showCredits();
 
   function connect(port){
@@ -299,6 +306,7 @@ export function startPcBuild(){
       port.mesh.material.color.setHex(0x3fa687);
       port.button.textContent=labels[port.kind]+' '+port.number+' ✓';
       attached[port.kind]=port;
+      sound.play(port.kind==='power'?'powerCable':'networkCable');
     }
     const ready=attached.power&&attached.network;
     selectCable(null);
@@ -451,7 +459,7 @@ export function startPcBuild(){
     const thermalText=degrees+' °C'+(training&&throttled?' · thermal throttling':'');
     if(thermalReadout.textContent!==thermalText)thermalReadout.textContent=thermalText;
     if(training&&degrees>=96){
-      powerSwitch.click();
+      switchPower(true);
       trainingScore.textContent='Thermal shutdown. Switch to Quiet or upgrade cooling before retrying.';
     }
     if(training){
@@ -467,6 +475,7 @@ export function startPcBuild(){
           completed.add(index);
           credits+=reward;
           training=null;
+          sound.play('complete');
           trainingScore.textContent='Run complete · '+accuracy+'% validation accuracy'+(reward?' · +'+reward+' credits':' · reward already earned');
           showCredits();
         }else if(accuracy!==null){
@@ -474,8 +483,9 @@ export function startPcBuild(){
         }
       }
     }
+    sound.updateFan(powered,degrees,caseOpen);
     if(powered){
-      fan.rotation.z+=dt*31;
+      fan.rotation.z+=dt*(21+Math.max(0,temperature-33)*.57);
       workSeconds+=dt;
       if(workSeconds>=1){
         workSeconds-=1;
