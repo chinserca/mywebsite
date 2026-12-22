@@ -100,8 +100,8 @@
  <h2 id="pcDesktopTitle">Computer</h2>
  <div class="buttons"><button id="pcShop" aria-pressed="true">Shop</button><button id="pcApps" aria-pressed="false">PC Apps</button><button id="pcClose">Back to room</button></div>
  <section id="pcStore">
-  <h3>PC bundle</h3>
   <form id="pcBundle">
+   <h3>PC bundle</h3>
    <label>Processor <select name="cpu"><option>6-core processor</option><option>8-core processor</option></select></label>
    <label>Graphics <select name="gpu"><option>8 GB graphics card</option><option>16 GB graphics card</option></select></label>
    <label>Memory <select name="ram"><option>16 GB RAM</option><option>32 GB RAM</option></select></label>
@@ -109,6 +109,11 @@
    <p>Includes a power cable and a Wi‑Fi network cable.</p>
    <button id="pcBuy" type="submit">Buy bundle</button>
   </form>
+  <section id="pcPartShop" hidden aria-labelledby="pcPartShopTitle">
+   <h3 id="pcPartShopTitle">Replacement parts</h3>
+   <p id="pcPartShopStatus" role="status"></p>
+   <div class="buttons" id="pcUpgradeButtons"></div>
+  </section>
  </section>
  <section id="pcSoftware" hidden>
   <h3>System information</h3>
@@ -129,6 +134,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=pc-build" defer></script>
-<script type="module" src="simulator.js?v=pc-sound"></script>
+<script type="module" src="simulator.js?v=pc-upgrades"></script>
 </body>
 </html>
