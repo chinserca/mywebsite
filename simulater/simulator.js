@@ -774,8 +774,13 @@ el('garage').onclick=()=>{
   sound.stopStartup();
   keys.clear();
   clearCourse();
+  stopFollowing();
+  releaseHover();
+  leaveLobby();
   model.visible=false;
+  mission?.cancel();
   mission?.drop(position,yaw);
+  mission?.hideMarkers();
   chat.hide();
   vehicle=null;
   el('picker').hidden=false;
@@ -1088,7 +1093,7 @@ function tick(now){
   camera.updateMatrixWorld();
   if(!indoors){
     updateTraffic((performance.timeOrigin+now)/1000);
-    mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
+    if(vehicle)mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
   }
   updatePeers(dt);
   renderer.render(indoors?lobby.scene:scene,camera);
@@ -1251,7 +1256,11 @@ if(missionMode){
     cargoSurface:(x,z,y)=>surfaceBelow(x,z,y,.7),
     onStatus:message=>{el('missionStatus').textContent=message;}});
   function useCargo(event){
-    if(indoors||!vehicle?.cargo||!health||collisionFall)return;
+    if(!vehicle?.cargo||!health||collisionFall)return;
+    if(indoors){
+      el('missionStatus').textContent='Fly outside to use the cargo grapple.';
+      return;
+    }
     mission.pickup(event,position,yaw);
   }
   el('cargoAction').onclick=()=>useCargo(null);
