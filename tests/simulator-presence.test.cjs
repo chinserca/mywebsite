@@ -4,12 +4,13 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 function server(){
- const rows=new Map();let writes=0;const mod={exports:{}};
+ const rows=new Map();let writes=0;let now=Date.now();const mod={exports:{}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../api/simulator-presence.js'),'utf8'),{
-  module:mod,require:id=>id==='../lib/simulator-chat.cjs'?require(id):({getCache:()=>({get:async key=>rows.get(key),set:async(key,value)=>{rows.set(key,structuredClone(value));writes++}})}),Date,JSON,Number,Math,Set,Array,Promise
+  module:mod,require:id=>id==='../lib/simulator-chat.cjs'?require(id):({getCache:()=>({get:async key=>rows.get(key),set:async(key,value)=>{rows.set(key,structuredClone(value));writes++}})}),Date:{now:()=>now},JSON,Number,Math,Set,Array,Promise
  });
  return {
   get writes(){return writes},
+  advance(ms){now+=ms;},
   async send(body){const res={setHeader(){},status(value){this.code=value;return this},json(value){this.body=value;return this}};await mod.exports({method:'POST',headers:{},body},res);assert.equal(res.code,200);return res.body;}
  };
 }
@@ -79,4 +80,25 @@ test('Normal pilots receive chat and retried messages appear only once',async()=
  assert.equal(remote.chat[0].text,'Ready to fly?');
  assert.equal(remote.chat[0].pilotId,first.id);
  assert.match((await api.send({...first,sequence:3,chat:{...chat,id:observer.id}})).chatError,/Wait/);
+});
+
+
+test('a hovering drone can collide between stationary heartbeats without more cache writes',async()=>{
+ const api=server();
+ const hovering={...first,y:5,canCollide:true};
+ await api.send(hovering);
+ api.advance(6000);
+ const writes=api.writes;
+ await api.send({...hovering,sequence:2});
+ assert.equal(api.writes,writes);
+ const other={...observer,y:5,canCollide:true};
+ assert.equal((await api.send(other)).collision,true);
+ assert.equal((await api.send({...hovering,sequence:3})).collision,true);
+});
+
+test('old snapshots of a drone in motion do not cause invisible impacts',async()=>{
+ const api=server();
+ await api.send({...first,y:5,canCollide:true,vx:18});
+ api.advance(6000);
+ assert.equal((await api.send({...observer,y:5,canCollide:true})).collision,false);
 });

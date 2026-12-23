@@ -4,10 +4,13 @@ const cache=getCache({namespace:'mywebsite-simulator-presence-v1'});
 const slotCount=16;
 const cars=new Set([0,4]);
 const lifetime=18;
+const heartbeatInterval=8000;
 const cityLimit=460;
 const slots=Array.from({length:slotCount},(_,i)=>'player-'+i);
 const collisionKey=({id,run})=>'collision-'+id+'-'+(run??0);
 const isGrounded=player=>player.grounded??player.y<=.65;
+const collisionFreshness=player=>Math.hypot(player.vx??0,player.vy??0,player.vz??0)<.1
+ ?heartbeatInterval+1000:3500;
 function customDrone(value){
  if(!value||typeof value.name!=='string')return null;
  const name=value.name.slice(0,60);
@@ -64,7 +67,7 @@ module.exports=async function handler(req,res){
   const chat=recordChat(previous?.chat,slot>=0&&vehicle>=0&&!outdated?input.chat:null,id,player.seen);
   player.chat=chat.history;
   const unchanged=previous&&Object.keys(player).every(key=>key==='seen'||key==='sequence'||JSON.stringify(player[key])===JSON.stringify(previous[key]));
-  const heartbeatDue=!previous||player.seen-previous.seen>=8000;
+  const heartbeatDue=!previous||player.seen-previous.seen>=heartbeatInterval;
   if(slot>=0&&!outdated&&(!unchanged||heartbeatDue))await cache.set(slots[slot],player,{ttl:lifetime});
   const peers=active.filter(value=>value&&value.id!==id&&value.vehicle>=0)
    .map(({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence,run})=>({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence,run}));
@@ -73,7 +76,7 @@ module.exports=async function handler(req,res){
    collision=Boolean(await cache.get(collisionKey(player)));
    if(!collision){
     const other=active.find(peer=>peer&&peer.id!==id&&peer.canCollide&&!cars.has(peer.vehicle)
-     &&player.seen-peer.seen<3500&&(!isGrounded(player)||!isGrounded(peer))
+     &&player.seen-peer.seen<collisionFreshness(peer)&&(!isGrounded(player)||!isGrounded(peer))
      &&Math.hypot(x-peer.x,z-peer.z)<2&&Math.abs(y-peer.y)<.7);
     if(other){
      collision=true;
