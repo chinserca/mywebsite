@@ -3,7 +3,7 @@ import {startPcBuild} from './pc-build.js?v=pc-upgrades';
 import {createCityTraffic} from './city-traffic.js';
 import {setupChat} from './chat.js?v=commands';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
-import {createMissionScene} from './mission-scene.js?v=cargo-readout';
+import {createMissionScene} from './mission-scene.js?v=cargo-action';
 import {blocksMotion, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=lobby';
 import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
@@ -747,7 +747,8 @@ function choose(config){
   el('missionControls').hidden=!missionMode;
   el('course').hidden=missionMode;
   el('avoidance').hidden=!config.avoidance;
-  if(missionMode&&config.cargo)el('controls').textContent+=' · Right-click a crate to pick up or drop';
+  el('cargoAction').hidden=!missionMode||!config.cargo;
+  if(missionMode&&config.cargo)el('controls').textContent+=' · Cargo button or right-click to pick up or drop';
   resetVehicle();
 }
 for(const config of vehicles){
@@ -1243,9 +1244,14 @@ if(missionMode){
   document.querySelector('#picker h1').textContent='Mission drones';
   mission=createMissionScene({scene,mesh,box,camera,canvas:renderer.domElement,createModel,obstacles,blocksMotion,
     onStatus:message=>{el('missionStatus').textContent=message;}});
+  function useCargo(event){
+    if(indoors||!vehicle?.cargo||!health||collisionFall)return;
+    mission.pickup(event,position,yaw);
+  }
+  el('cargoAction').onclick=()=>useCargo(null);
   renderer.domElement.addEventListener('contextmenu',event=>{
     event.preventDefault();
-    if(!indoors&&vehicle?.cargo&&health)mission.pickup(event,position,yaw);
+    useCargo(event);
   });
   el('avoidance').onclick=()=>{
     avoidanceOn=!avoidanceOn;

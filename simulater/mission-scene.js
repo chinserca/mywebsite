@@ -83,8 +83,8 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
       cargoReadoutTime=0;
       const distance=Math.round(Math.hypot(position.x-x,position.z-z));
       const bearing=headings[(Math.round(Math.atan2(x-position.x,position.z-z)/(Math.PI/4))+8)%8];
-      showStatus(collecting?`Pick up marked cargo · ${distance} m ${bearing} · Right-click within 14 m`
-        :`Land and drop cargo · ${distance} m ${bearing} · Right-click after landing`);
+      showStatus(collecting?`Pick up marked cargo · ${distance} m ${bearing} · Use Cargo within 14 m`
+        :`Land and drop cargo · ${distance} m ${bearing} · Use Cargo after landing`);
       return;
     }
     const step=objective.index+1;
@@ -148,18 +148,30 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
     }
     carried=null;
   }
-  function pickup(event, position, yaw){
+  function cargoInReach(position){
+    return cargo.filter(crate=>position.distanceToSquared(crate.position)<=14*14)
+      .sort((a,b)=>position.distanceToSquared(a.position)-position.distanceToSquared(b.position))
+      .find(crate=>!cargoBlocked(crate,position));
+  }
+  function cargoBlocked(crate,position){
+    return blocksMotion(obstacles,position.x,position.z,crate.position.x,crate.position.y,crate.position.z);
+  }
+  function pickup(event,position,yaw){
     if(carried){drop(position,yaw);onStatus('Cargo released.');return;}
-    const rect=canvas.getBoundingClientRect();
-    pointer.set((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2);
-    ray.setFromCamera(pointer,camera);
-    const crate=ray.intersectObjects(cargo,false)[0]?.object;
-    if(!crate||position.distanceTo(crate.position)>14){onStatus('Move within 14 m and right-click a cargo crate.');return;}
-    if(blocksMotion(obstacles,position.x,position.z,crate.position.x,crate.position.y,crate.position.z)){
-      onStatus('An obstacle is blocking the cargo.');return;
+    let crate;
+    if(event){
+      const rect=canvas.getBoundingClientRect();
+      pointer.set((event.clientX-rect.left)/rect.width*2-1,1-(event.clientY-rect.top)/rect.height*2);
+      ray.setFromCamera(pointer,camera);
+      crate=ray.intersectObjects(cargo,false)[0]?.object;
+    }else crate=cargoInReach(position);
+    if(!crate||position.distanceToSquared(crate.position)>14*14){
+      onStatus('Move within 14 m of a cargo crate.');
+      return;
     }
+    if(cargoBlocked(crate,position)){onStatus('An obstacle is blocking the cargo.');return;}
     carried=crate;
-    onStatus('Cargo attached. Right-click again to release.');
+    onStatus('Cargo attached. Use Cargo again or right-click to release.');
   }
   function setBots(count, config){
     while(bots.length<count){
