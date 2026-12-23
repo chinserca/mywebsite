@@ -377,6 +377,7 @@ export function startPcBuild(){
       const button=document.createElement('button');
       button.type='button';
       button.textContent=labels[kind]+' '+number;
+      button.dataset.outlet=kind;
       const port={kind,number,x,y,mesh:plate,button};
       button.onclick=()=>connect(port);
       plate.userData.port=port;
@@ -389,6 +390,7 @@ export function startPcBuild(){
   function selectCable(kind){
     selectedCable=kind;
     outletControls.hidden=!kind;
+    for(const button of outletControls.children)button.hidden=button.dataset.outlet!==kind;
     for(const [name,button] of Object.entries(cableButtons)){
       button.setAttribute('aria-pressed',String(name===kind));
       button.disabled=!!attached[name];

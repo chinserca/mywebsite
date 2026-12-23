@@ -1078,6 +1078,7 @@ function tick(now){
   sun.target.position.set(position.x,0,position.z);
   sun.position.copy(sunOffset).add(sun.target.position);
   placeCamera(dt);
+  camera.updateMatrixWorld();
   if(!indoors){
     updateTraffic((performance.timeOrigin+now)/1000);
     mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
