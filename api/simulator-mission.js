@@ -1,3 +1,4 @@
+const {previousPosition,dronesOverlap}=require('../lib/simulator-collision.cjs');
 const {recordChat,messagesFrom,botReply}=require('../lib/simulator-chat.cjs');
 const {getCache}=require('@vercel/functions');
 const {landingCircle,missionLimit,missionPads}=require('../simulater/mission-map.js');
@@ -11,7 +12,7 @@ let queue=Promise.resolve();
 
 function roomResponse(index, room, now){
   const chat=messagesFrom([...room.players,{chat:room.botChat}],now);
-  return {map:index,bots:room.bots,botOrders:room.botOrders,players:room.players.map(({chat,canCollide,collisionUntil,lastAction,lastActionMessage,...pilot})=>pilot),chat};
+  return {map:index,bots:room.bots,botOrders:room.botOrders,players:room.players.map(({chat,canCollide,collisionUntil,previousPosition,lastAction,lastActionMessage,...pilot})=>pilot),chat};
 }
 
 async function exchange(input){
@@ -54,6 +55,7 @@ async function exchange(input){
           reinforced:input.custom.reinforced===true,motorBoost:input.custom.motorBoost===true
         }:null
       };
+      player.previousPosition=previousPosition(player,existing);
       if(player.canCollide&&existing?.run===player.run&&existing.collisionUntil>now){
         player.collisionUntil=existing.collisionUntil;
       }
@@ -61,8 +63,7 @@ async function exchange(input){
       if(player.canCollide&&!collision){
         const other=room.players.find(peer=>peer.id!==player.id&&peer.canCollide
           &&!(peer.collisionUntil>now)&&now-peer.seen<3500
-          &&(!player.grounded||!peer.grounded)&&Math.abs(player.y-peer.y)<.7
-          &&Math.hypot(player.x-peer.x,player.z-peer.z)<2);
+          &&(!player.grounded||!peer.grounded)&&dronesOverlap(player,peer));
         if(other){
           collision=true;
           player.collisionUntil=other.collisionUntil=now+6000;

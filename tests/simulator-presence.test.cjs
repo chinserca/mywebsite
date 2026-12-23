@@ -6,7 +6,7 @@ const vm=require('node:vm');
 function server(){
  const rows=new Map();let writes=0;let now=Date.now();const mod={exports:{}};
  vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../api/simulator-presence.js'),'utf8'),{
-  module:mod,require:id=>id==='../lib/simulator-chat.cjs'?require(id):({getCache:()=>({get:async key=>rows.get(key),set:async(key,value)=>{rows.set(key,structuredClone(value));writes++}})}),Date:{now:()=>now},JSON,Number,Math,Set,Array,Promise
+  module:mod,require:id=>id!=='@vercel/functions'?require(id):({getCache:()=>({get:async key=>rows.get(key),set:async(key,value)=>{rows.set(key,structuredClone(value));writes++}})}),Date:{now:()=>now},JSON,Number,Math,Set,Array,Promise
  });
  return {
   get writes(){return writes},
@@ -101,4 +101,17 @@ test('old snapshots of a drone in motion do not cause invisible impacts',async()
  await api.send({...first,y:5,canCollide:true,vx:18});
  api.advance(6000);
  assert.equal((await api.send({...observer,y:5,canCollide:true})).collision,false);
+});
+
+test('Normal flight detects a crossing between position updates at the same altitude only',async()=>{
+ for(const heightGap of [0,2]){
+  const api=server();
+  const flight={grounded:false,canCollide:true,y:9,z:0,run:1};
+  await api.send({...first,...flight,x:-5,vx:40});
+  await api.send({...observer,...flight,y:9+heightGap,z:-5,vz:40});
+  api.advance(250);
+  await api.send({...first,...flight,x:5,vx:40,sequence:2});
+  const response=await api.send({...observer,...flight,y:9+heightGap,z:5,vz:40,sequence:2});
+  assert.equal(response.collision,heightGap===0);
+ }
 });

@@ -46,7 +46,7 @@ function startServer(){
     require:id=>id==='@vercel/functions'?{getCache:()=>({
       get:async key=>structuredClone(records.get(key)),
       set:async (key,value)=>records.set(key,structuredClone(value))
-    })}:id==='../lib/simulator-chat.cjs'?require(id):map
+    })}:id==='../simulater/mission-map.js'?map:require(id)
   });
   const send=async (number,options={})=>{
     const id=number.toString(16).padStart(8,'0')+'-1234-1234-1234-123456789012';
@@ -220,4 +220,17 @@ test('retrying a Mission button action after a lost response does not apply it t
  assert.equal((await send(0,{sequence:2,action:add})).bots,1);
  const newAdd={...add,id:'a1234567-1234-1234-1234-123456789013'};
  assert.equal((await send(0,{sequence:3,action:newAdd})).bots,2);
+});
+
+test('fast drones crossing between Mission updates both register the collision',async()=>{
+ const send=startServer();
+ const flight={grounded:false,canCollide:true,y:12,run:1};
+ await send(0,{...flight,x:-8,z:0});
+ await send(1,{...flight,x:0,z:-8});
+ send.advanceTime(850);
+ const a=await send(0,{...flight,x:8,z:0,sequence:2});
+ const b=await send(1,{...flight,x:0,z:8,sequence:2});
+ assert.equal(a.collision,false);
+ assert.equal(b.collision,true);
+ assert.equal((await send(0,{...flight,x:8,z:0,sequence:3})).collision,true);
 });

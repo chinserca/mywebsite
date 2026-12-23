@@ -1,3 +1,4 @@
+const {previousPosition,dronesOverlap}=require('../lib/simulator-collision.cjs');
 const {recordChat,messagesFrom}=require('../lib/simulator-chat.cjs');
 const {getCache}=require('@vercel/functions');
 const cache=getCache({namespace:'mywebsite-simulator-presence-v1'});
@@ -68,6 +69,7 @@ module.exports=async function handler(req,res){
   player.chat=chat.history;
   const unchanged=previous&&Object.keys(player).every(key=>key==='seen'||key==='sequence'||JSON.stringify(player[key])===JSON.stringify(previous[key]));
   const heartbeatDue=!previous||player.seen-previous.seen>=heartbeatInterval;
+  player.previousPosition=previousPosition(player,previous);
   if(slot>=0&&!outdated&&(!unchanged||heartbeatDue))await cache.set(slots[slot],player,{ttl:lifetime});
   const peers=active.filter(value=>value&&value.id!==id&&value.vehicle>=0)
    .map(({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence,run})=>({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence,run}));
@@ -77,7 +79,7 @@ module.exports=async function handler(req,res){
    if(!collision){
     const other=active.find(peer=>peer&&peer.id!==id&&peer.canCollide&&!cars.has(peer.vehicle)
      &&player.seen-peer.seen<collisionFreshness(peer)&&(!isGrounded(player)||!isGrounded(peer))
-     &&Math.hypot(x-peer.x,z-peer.z)<2&&Math.abs(y-peer.y)<.7);
+     &&dronesOverlap(player,peer));
     if(other){
      collision=true;
      await cache.set(collisionKey(other),true,{ttl:6});
