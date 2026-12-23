@@ -52,7 +52,10 @@ const pilotId=crypto.randomUUID();
 const chat=setupChat(pilotId,()=>keys.clear(),runFlightCommand);
 let mission,spawnPad,mapNumber,myTeam=null;
 let missionPlayers=[];
-let missionActions=[];
+const missionActions=[];
+function queueMissionAction(action){
+  missionActions.push({...action,id:crypto.randomUUID()});
+}
 let botCount=0,missionOnline=false,avoidanceOn=true,teamMenuSignature='';
 
 const scene = new THREE.Scene();
@@ -1237,7 +1240,7 @@ function renderTeams(){
   el('teamPilots').replaceChildren(...nearby.map(player=>{
     const button=document.createElement('button');
     button.textContent='Join '+player.team.name+' · Pilot '+player.id.slice(0,4);
-    button.onclick=()=>missionActions.push({kind:'join',friend:player.id});
+    button.onclick=()=>queueMissionAction({kind:'join',friend:player.id});
     return button;
   }));
 }
@@ -1263,14 +1266,14 @@ if(missionMode){
   };
   el('teamMenu').onclick=()=>{keys.clear();renderTeams();el('missionTeams').showModal();};
   el('closeTeams').onclick=()=>el('missionTeams').close();
-  el('leaveTeam').onclick=()=>missionActions.push({kind:'leaveTeam'});
+  el('leaveTeam').onclick=()=>queueMissionAction({kind:'leaveTeam'});
   el('createTeam').onsubmit=event=>{
     event.preventDefault();
     if(!missionOnline){el('teamStatus').textContent='Team play requires a multiplayer connection.';return;}
-    missionActions.push({kind:'create',name:new FormData(event.target).get('teamName')});
+    queueMissionAction({kind:'create',name:new FormData(event.target).get('teamName')});
   };
   function changeBots(change){
-    if(missionOnline)missionActions.push({kind:'bots',change});
+    if(missionOnline)queueMissionAction({kind:'bots',change});
     else{
       botCount=Math.max(0,Math.min(6,botCount+change));
       mission.setBots(botCount,missionDrones[2]);

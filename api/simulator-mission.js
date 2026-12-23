@@ -11,7 +11,7 @@ let queue=Promise.resolve();
 
 function roomResponse(index, room, now){
   const chat=messagesFrom([...room.players,{chat:room.botChat}],now);
-  return {map:index,bots:room.bots,botOrders:room.botOrders,players:room.players.map(({chat,canCollide,collisionUntil,...pilot})=>pilot),chat};
+  return {map:index,bots:room.bots,botOrders:room.botOrders,players:room.players.map(({chat,canCollide,collisionUntil,lastAction,lastActionMessage,...pilot})=>pilot),chat};
 }
 
 async function exchange(input){
@@ -73,8 +73,11 @@ async function exchange(input){
       const chat=recordChat(existing?.chat,mapChanged?null:input.chat,player.id,now);
       player.chat=chat.history;
       const pad=player.selecting?-1:landingCircle(player);
-      const action=mapChanged?null:input.action;
+      const actionId=typeof input.action?.id==='string'&&idPattern.test(input.action.id)?input.action.id:null;
+      const repeated=!!actionId&&actionId===existing?.lastAction;
+      const action=mapChanged||repeated?null:input.action;
       let message=mapChanged&&input.action?'Your map changed. Try that action again.':'';
+      if(repeated&&!mapChanged)message=existing.lastActionMessage;
       if(action?.kind==='create'){
         const name=cleanTeam(action.name);
         if(pad<0||!name)message='Land in a circle and enter a team name.';
@@ -90,6 +93,8 @@ async function exchange(input){
         if(action.change===1||action.change===-1)room.bots=Math.max(0,Math.min(6,room.bots+action.change));
         if(room.bots<previous)delete room.botOrders[previous];
       }
+      player.lastAction=action&&actionId?actionId:existing?.lastAction;
+      player.lastActionMessage=action&&actionId?message:existing?.lastActionMessage;
       room.players=room.players.filter(peer=>peer.id!==player.id);
       room.players.push(player);
       const reply=botReply(chat.message,{

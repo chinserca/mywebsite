@@ -212,3 +212,12 @@ test('a queued chat message and team action stay out of a different Mission map'
  assert.match(moved.chatError,/map changed/);
  assert.equal(moved.players[0].team,null);
 });
+
+test('retrying a Mission button action after a lost response does not apply it twice',async()=>{
+ const send=startServer();
+ const add={kind:'bots',change:1,id:'a1234567-1234-1234-1234-123456789012'};
+ assert.equal((await send(0,{action:add})).bots,1);
+ assert.equal((await send(0,{sequence:2,action:add})).bots,1);
+ const newAdd={...add,id:'a1234567-1234-1234-1234-123456789013'};
+ assert.equal((await send(0,{sequence:3,action:newAdd})).bots,2);
+});
