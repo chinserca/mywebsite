@@ -163,3 +163,52 @@ test('AI flight follows behind, holds, and climbs over an obstacle before landin
  }
  assert.ok(Math.hypot(position.x-target.x,position.y-target.y,position.z-target.z)<.001);
 });
+
+test('a midair Mission collision reaches both pilots, can be retried, and clears on respawn',async()=>{
+ const send=startServer();
+ const flight={grounded:false,canCollide:true,y:12,run:1};
+ await send(0,flight);
+ assert.equal((await send(1,{...flight,x:-25})).collision,true);
+ assert.equal((await send(0,{...flight,sequence:2})).collision,true);
+ assert.equal((await send(0,{...flight,sequence:3})).collision,true);
+ assert.equal((await send(0,{...flight,sequence:4,canCollide:false})).collision,false);
+
+ await send(2,{...flight,x:20});
+ assert.equal((await send(3,{...flight,x:21})).collision,true);
+ assert.equal((await send(2,{...flight,sequence:2,run:2,x:30})).collision,false);
+});
+
+test('landed drones do not collide and a stale leave cannot remove a current pilot',async()=>{
+ const send=startServer();
+ const landed={canCollide:true};
+ await send(0,{...landed,sequence:2});
+ assert.equal((await send(1,landed)).collision,false);
+ assert.equal((await send(0,{leave:true})).players.length,2);
+});
+
+test('a pilot changing vehicles keeps their team but cannot be collided with',async()=>{
+ const send=startServer();
+ const leader=await send(0,{action:{kind:'create',name:'Cloud Patrol'}});
+ await send(0,{sequence:2,y:12,selecting:true,canCollide:true});
+ const other=await send(1,{x:-25,y:12,grounded:false,canCollide:true});
+ assert.equal(other.collision,false);
+ assert.equal(other.players.find(p=>p.id===leader.id).selecting,true);
+ const rejoined=await send(0,{sequence:3});
+ const pilot=rejoined.players.find(p=>p.id===leader.id);
+ assert.equal(pilot.selecting,false);
+ assert.equal(pilot.team.name,'Cloud Patrol');
+});
+
+test('a queued chat message and team action stay out of a different Mission map',async()=>{
+ const send=startServer();
+ for(let index=0;index<10;index++)await send(index);
+ const moved=await send(10,{
+   map:1,
+   chat:{id:'a1234567-1234-1234-1234-123456789012',text:'Message for map 1'},
+   action:{kind:'create',name:'Map 1 team'}
+ });
+ assert.equal(moved.map,2);
+ assert.equal(moved.chat.length,0);
+ assert.match(moved.chatError,/map changed/);
+ assert.equal(moved.players[0].team,null);
+});

@@ -5,12 +5,13 @@ const cache=getCache({namespace:'ac-simulator-mission-v1'});
 const roomSize=10;
 const aliveFor=22_000;
 const idPattern=/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const rotation=value=>Number.isFinite(value)?Math.atan2(Math.sin(value),Math.cos(value)):0;
 const cleanTeam=value=>typeof value==='string'?value.trim().slice(0,24):'';
 let queue=Promise.resolve();
 
 function roomResponse(index, room, now){
   const chat=messagesFrom([...room.players,{chat:room.botChat}],now);
-  return {map:index,bots:room.bots,botOrders:room.botOrders,players:room.players.map(({chat,...pilot})=>pilot),chat};
+  return {map:index,bots:room.bots,botOrders:room.botOrders,players:room.players.map(({chat,canCollide,collisionUntil,...pilot})=>pilot),chat};
 }
 
 async function exchange(input){
@@ -30,6 +31,7 @@ async function exchange(input){
     const existing=room.players.find(player=>player.id===input.id);
     if(!existing&&input.leave)return roomResponse(index,room,now);
     if(!existing&&room.players.length>=roomSize)continue;
+    if(existing&&input.sequence<=existing.sequence)return roomResponse(index,room,now);
 
     if(input.leave){
       room.players=room.players.filter(player=>player.id!==input.id);
@@ -40,6 +42,10 @@ async function exchange(input){
       const player={
         id:input.id,x:input.x,y:input.y,z:input.z,yaw:input.yaw,
         vehicle:input.vehicle,grounded:input.grounded===true,
+        run:Number.isSafeInteger(input.run)&&input.run>=0?input.run:0,
+        pitch:rotation(input.pitch),roll:rotation(input.roll),
+        selecting:input.selecting===true,
+        canCollide:input.selecting!==true&&input.canCollide===true,
         sequence:input.sequence,seen:now,team:existing?.team??null,
         custom:typeof input.custom?.name==='string'?{
           name:input.custom.name.slice(0,40),
@@ -48,12 +54,27 @@ async function exchange(input){
           reinforced:input.custom.reinforced===true,motorBoost:input.custom.motorBoost===true
         }:null
       };
-      if(existing&&player.sequence<=existing.sequence)return roomResponse(index,room,now);
-      const chat=recordChat(existing?.chat,input.chat,player.id,now);
+      if(player.canCollide&&existing?.run===player.run&&existing.collisionUntil>now){
+        player.collisionUntil=existing.collisionUntil;
+      }
+      let collision=!!player.collisionUntil;
+      if(player.canCollide&&!collision){
+        const other=room.players.find(peer=>peer.id!==player.id&&peer.canCollide
+          &&!(peer.collisionUntil>now)&&now-peer.seen<3500
+          &&(!player.grounded||!peer.grounded)&&Math.abs(player.y-peer.y)<.7
+          &&Math.hypot(player.x-peer.x,player.z-peer.z)<2);
+        if(other){
+          collision=true;
+          player.collisionUntil=other.collisionUntil=now+6000;
+        }
+      }
+      if(collision)player.canCollide=false;
+      const mapChanged=preferred!==0&&preferred!==index;
+      const chat=recordChat(existing?.chat,mapChanged?null:input.chat,player.id,now);
       player.chat=chat.history;
-      const pad=landingCircle(player);
-      const action=input.action;
-      let message='';
+      const pad=player.selecting?-1:landingCircle(player);
+      const action=mapChanged?null:input.action;
+      let message=mapChanged&&input.action?'Your map changed. Try that action again.':'';
       if(action?.kind==='create'){
         const name=cleanTeam(action.name);
         if(pad<0||!name)message='Land in a circle and enter a team name.';
@@ -72,7 +93,7 @@ async function exchange(input){
       room.players=room.players.filter(peer=>peer.id!==player.id);
       room.players.push(player);
       const reply=botReply(chat.message,{
-        botCount:room.bots,humanCount:room.players.length,pilot:player,pads:missionPads,orders:room.botOrders,now
+        botCount:room.bots,humanCount:room.players.filter(pilot=>!pilot.selecting).length,pilot:player,pads:missionPads,orders:room.botOrders,now
       });
       if(reply){
         room.botChat=[...(room.botChat??[]).slice(-11),reply.message];
@@ -83,7 +104,7 @@ async function exchange(input){
       }
       await cache.set(key,room,{ttl:30});
       return {
-        ...roomResponse(index,room,now),message,chatAck:chat.ack,chatError:chat.error
+        ...roomResponse(index,room,now),message,collision,chatAck:chat.ack,chatError:mapChanged&&input.chat?'Your map changed. Review the message before sending it again.':chat.error
       };
     }
     await cache.set(key,room,{ttl:30});

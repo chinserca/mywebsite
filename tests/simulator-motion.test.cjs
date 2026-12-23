@@ -50,3 +50,14 @@ test('older clients can be ordered by server timestamps',async()=>{
  assert(receiveSnapshot(remote,{...player(0,1),seen:500},0));
  assert.equal(receiveSnapshot(remote,{...player(0,0),seen:250},500),false);
 });
+test('a respawn switches immediately to the new position and rejects an old flight packet',async()=>{
+ const {receiveSnapshot,sampleMotion}=await motion;
+ const remote=peer();
+ receiveSnapshot(remote,player(1,150,{run:1}),0);
+ receiveSnapshot(remote,player(2,170,{run:1}),250);
+ receiveSnapshot(remote,player(3,0,{run:2}),500);
+ assert.equal(sampleMotion(remote.snapshots,500).x,0);
+ assert.equal(receiveSnapshot(remote,player(2,170,{run:1}),600),false);
+ receiveSnapshot(remote,player(4,10,{run:2}),750);
+ assert.equal(sampleMotion(remote.snapshots,975).x,5);
+});

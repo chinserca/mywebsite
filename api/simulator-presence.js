@@ -67,7 +67,7 @@ module.exports=async function handler(req,res){
   const heartbeatDue=!previous||player.seen-previous.seen>=8000;
   if(slot>=0&&!outdated&&(!unchanged||heartbeatDue))await cache.set(slots[slot],player,{ttl:lifetime});
   const peers=active.filter(value=>value&&value.id!==id&&value.vehicle>=0)
-   .map(({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence})=>({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence}));
+   .map(({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence,run})=>({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence,run}));
   let collision=false;
   if(!outdated&&vehicle>=0&&!cars.has(vehicle)&&input.canCollide===true){
    collision=Boolean(await cache.get(collisionKey(player)));

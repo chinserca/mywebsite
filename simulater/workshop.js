@@ -61,7 +61,7 @@ export function setupWorkshop(vehicles,launch,networkId,missionMode=false){
   base.onchange=updateBattery;
   battery.onchange=()=>{duration.textContent='Rated flight time: '+formatDuration(ratedSeconds(battery.selectedIndex));};
   updateBattery();
-  let selected=null;
+  let selected=null,dragging=null;
   const rack=document.createElement('div');
   const mounts=document.createElement('div');
   rack.className=mounts.className='workshop-row';
@@ -84,9 +84,12 @@ export function setupWorkshop(vehicles,launch,networkId,missionMode=false){
     status.textContent=part.name+' selected. Choose '+part.slot+'.';
    };
    tile.ondragstart=event=>{
+    dragging=index;
     tile.click();
-    event.dataTransfer.setData('text/plain',String(index));
+    event.dataTransfer.effectAllowed='move';
+    event.dataTransfer.setData('text/plain',part.name);
    };
+   tile.ondragend=()=>{dragging=null;};
    rack.append(tile);
   });
   for(const [slot,indices] of partsBySlot){
@@ -104,8 +107,17 @@ export function setupWorkshop(vehicles,launch,networkId,missionMode=false){
    };
    mount.textContent=slot;
    mount.onclick=accept;
-   mount.ondragover=event=>event.preventDefault();
-   mount.ondrop=event=>{event.preventDefault();accept();};
+   mount.ondragover=event=>{
+    event.preventDefault();
+    event.dataTransfer.dropEffect=dragging===null?'none':'move';
+   };
+   mount.ondrop=event=>{
+    event.preventDefault();
+    if(dragging===null)return;
+    selected=dragging;
+    dragging=null;
+    accept();
+   };
    mounts.append(mount);
   }
   const fly=document.createElement('button');

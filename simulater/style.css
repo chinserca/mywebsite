@@ -88,7 +88,7 @@ h1 { margin: 0; }
 #chatStatus { font-size:.8rem; margin:.5em 0 0; }
 #bootError{position:fixed;z-index:20;top:64px;left:12px;right:12px;margin:0 auto;width:fit-content;max-width:calc(100% - 24px);padding:12px 16px;border-radius:8px;background:#102830;color:#fff}
 
-#pcHud{position:fixed;z-index:2;top:64px;left:12px;width:min(370px,calc(100vw - 24px));padding:13px;border-radius:12px;background:#12283aeb;color:#f2f7ff}
+#pcHud{position:fixed;z-index:2;top:64px;left:12px;width:min(370px,calc(100vw - 24px));max-height:calc(100dvh - 76px);overflow:auto;padding:13px;border-radius:12px;background:#12283aeb;color:#f2f7ff}
 #pcHud h1{font-size:19px;margin:0}
 #pcHud p{margin:8px 0}
 #pcOutlets{margin-top:8px}

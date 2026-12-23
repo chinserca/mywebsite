@@ -187,9 +187,17 @@ export function startPcBuild(){
     trainButton.disabled=!powered||!attached.network||!!training||jobMenu.selectedOptions[0]?.disabled;
     jobMenu.disabled=!!training;
     coolingButton.disabled=!bundle||cooling||credits<500;
+    if(desktop.open&&!apps.hidden)refreshAppStatus();
     if(desktop.open&&!shop.hidden&&!partShop.hidden)refreshPartShop();
   }
-  jobMenu.onchange=updateTrainingControls;
+  jobMenu.onchange=()=>{
+    const job=trainingJobs[Number(jobMenu.value)];
+    trainingProgress.value=0;
+    trainingProgress.max=job.examples??48;
+    trainingScore.textContent=powered&&attached.network?'Ready to start this job.'
+      :'Power on and connect the PC to start training.';
+    updateTrainingControls();
+  };
   trainButton.onclick=()=>{
     if(trainButton.disabled)return;
     const index=Number(jobMenu.value);
@@ -222,14 +230,18 @@ export function startPcBuild(){
     hardwareHeat=0;
     const parts=partTiers.map((tier,index)=>{
       const spec=tierSpecs[index][tier];
-      hardwareSpeed+=spec.speed;
-      hardwareHeat+=spec.heat;
+      const removed=pendingUpgrade?.index===index;
+      if(!removed){
+        hardwareSpeed+=spec.speed;
+        hardwareHeat+=spec.heat;
+      }
       const item=document.createElement('li');
-      item.textContent=pendingUpgrade?.index===index?spec.name+' removed':spec.name;
+      item.textContent=removed?componentNames[index]+' slot empty':spec.name;
       return item;
     });
     el('pcParts').replaceChildren(...parts);
-    el('pcCompute').textContent='Training throughput · '+Math.round(hardwareSpeed*100)+'% of base';
+    el('pcCompute').textContent=pendingUpgrade?'Training unavailable until the replacement is fitted.'
+      :'Training throughput · '+Math.round(hardwareSpeed*100)+'% of base';
   }
   function updateAssembly(){
     assembly.hidden=!bundle||!caseOpen||installed.size===components.length;
@@ -351,7 +363,8 @@ export function startPcBuild(){
     selectCable(null);
     updateTrainingControls();
     if(ready&&powered)trainingScore.textContent='Choose a dataset and start training.';
-    status.textContent=ready?'Both cables connected. Finish assembly and use the power switch.'
+    status.textContent=ready
+      ?powered?'Both cables connected. PC Apps can now start training.':'Both cables connected. Finish assembly and use the power switch.'
       :labels[port.kind]+' connected. Select the remaining cable.';
   }
   for(const [row,kind] of ['power','network'].entries()){
@@ -427,11 +440,16 @@ export function startPcBuild(){
     if(!open&&bundle)refreshPartShop();
     el('pcShop').setAttribute('aria-pressed',String(!open));
     el('pcApps').setAttribute('aria-pressed',String(open));
-    if(open){
-      el('pcAppStatus').textContent=!bundle?'Buy a PC bundle in Shop first.'
-        :!powered?'Finish assembly, connect power, and switch on the PC.'
-        :!attached.network?'PC powered on. Connect the Wi‑Fi cable to bring it online.':'PC powered on and network connected.';
-    }
+    if(open)refreshAppStatus();
+  }
+  function refreshAppStatus(){
+    const appStatus=el('pcAppStatus');
+    let message='PC powered on and network connected.';
+    if(!bundle)message='Buy a PC bundle in Shop first.';
+    else if(pendingUpgrade)message='Fit the replacement part before powering on.';
+    else if(!powered)message='PC is off. Finish assembly and connect power before switching it on.';
+    else if(!attached.network)message='PC powered on. Connect the Wi‑Fi cable to bring it online.';
+    if(appStatus.textContent!==message)appStatus.textContent=message;
   }
   function openComputer(){
     keys.clear();
@@ -474,21 +492,27 @@ export function startPcBuild(){
   const canvas=renderer.domElement;
   canvas.style.touchAction='none';
   canvas.addEventListener('pointerdown',event=>{
-    if(desktop.open)return;
-    drag={x:event.clientX,y:event.clientY,moved:false};
+    if(desktop.open||drag||event.button!==0)return;
+    drag={id:event.pointerId,x:event.clientX,y:event.clientY,moved:false};
     canvas.setPointerCapture(event.pointerId);
   });
   canvas.addEventListener('pointermove',event=>{
-    if(!drag)return;
+    if(drag?.id!==event.pointerId)return;
     const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
     if(Math.abs(dx)+Math.abs(dy)<3&&!drag.moved)return;
-    drag={x:event.clientX,y:event.clientY,moved:true};
+    drag.x=event.clientX;
+    drag.y=event.clientY;
+    drag.moved=true;
     yaw-=dx*.006;
     pitch=THREE.MathUtils.clamp(pitch-dy*.006,-1.3,1.3);
   });
-  canvas.addEventListener('pointercancel',()=>{drag=null;});
+  function cancelDrag(event){
+    if(drag?.id===event.pointerId)drag=null;
+  }
+  canvas.addEventListener('pointercancel',cancelDrag);
+  canvas.addEventListener('lostpointercapture',cancelDrag);
   canvas.addEventListener('pointerup',event=>{
-    if(!drag)return;
+    if(drag?.id!==event.pointerId)return;
     const moved=drag.moved;
     drag=null;
     if(moved)return;
@@ -502,15 +526,24 @@ export function startPcBuild(){
     else if(hit?.userData.socket!==undefined)install(hit.userData.socket);
   });
   const controls=['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown'];
+  hud.addEventListener('click',event=>{
+    // Preserve keyboard navigation while returning pointer users to movement.
+    if(event.detail>0&&event.target instanceof HTMLButtonElement)event.target.blur();
+  });
   addEventListener('keydown',event=>{
-    if(desktop.open||event.target.closest?.('button,select,input,a'))return;
+    if(desktop.open||event.ctrlKey||event.metaKey||event.altKey||event.target.closest?.('select,input,a'))return;
     const key=event.key.toLowerCase();
     if(!controls.includes(key))return;
     keys.add(key);
     event.preventDefault();
   });
   addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
-  addEventListener('blur',()=>keys.clear());
+  function clearInput(){
+    keys.clear();
+    drag=null;
+  }
+  addEventListener('blur',clearInput);
+  document.addEventListener('visibilitychange',clearInput);
   function resize(){
     camera.aspect=innerWidth/innerHeight;
     camera.updateProjectionMatrix();
@@ -530,6 +563,7 @@ export function startPcBuild(){
     if(training&&degrees>=96){
       switchPower(true);
       trainingScore.textContent='Thermal shutdown. Switch to Quiet or upgrade cooling before retrying.';
+      status.textContent=trainingScore.textContent;
     }
     if(training){
       trainingTime+=dt*profile.speed*hardwareSpeed*(throttled?.55:1);

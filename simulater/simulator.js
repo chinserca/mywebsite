@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import {startPcBuild} from './pc-build.js?v=pc-upgrades';
 import {createCityTraffic} from './city-traffic.js';
-import {setupChat} from './chat.js?v=player-follow';
+import {setupChat} from './chat.js?v=commands';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
 import {createMissionScene} from './mission-scene.js?v=cargo-readout';
 import {blocksMotion, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=lobby';
 import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
-import {setupWorkshop} from './workshop.js?v=city-refresh';
+import {setupWorkshop} from './workshop.js?v=drag-source';
 import {setupSound} from './sound.js?v=startup-beeps';
 import {buildDrone} from './drone-model.js?v=city-refresh';
-import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js';
+import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js?v=respawn';
 
 if(new URLSearchParams(location.search).get('mode')==='pc'){
   startPcBuild();
@@ -1082,8 +1082,8 @@ function tick(now){
     updateTraffic((performance.timeOrigin+now)/1000);
     mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
   }
-  renderer.render(indoors?lobby.scene:scene,camera);
   updatePeers(dt);
+  renderer.render(indoors?lobby.scene:scene,camera);
   requestAnimationFrame(tick);
 }
 addEventListener('resize',()=>{
@@ -1125,7 +1125,7 @@ async function syncPeers(){
     return;
   }
   if(missionMode&&!vehicle&&!mapNumber){setTimeout(syncPeers,700);return;}
-  const action=missionActions[0];
+  const action=vehicle?missionActions[0]:null;
   const outgoing=vehicle?chat.outgoing():null;
   const sendingRun=vehicleRun;
   const canCollide=!indoors&&vehicle?.kind==='drone'&&health>0&&!collisionFall&&performance.now()-lastDroneCrash>6500;
@@ -1133,12 +1133,13 @@ async function syncPeers(){
   try{
     const response=await fetch(presenceUrl,{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,map:mapNumber,action,chat:outgoing,grounded:!indoors&&landed,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??(vehicle?vehicleSlots.indexOf(vehicle):missionMode?8:-1),x,y,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
+      body:JSON.stringify({id:playerId,sequence:++presenceSequence,run:sendingRun,map:mapNumber,action,chat:outgoing,grounded:!!vehicle&&!indoors&&landed,selecting:missionMode&&!vehicle,pitch:model?.rotation.x??0,roll:model?.rotation.z??0,canCollide,custom:vehicle?.baseIndex!==undefined?{name:vehicle.name,paint:vehicle.paint,bladeGuards:!!vehicle.bladeGuards,fpv:!!vehicle.fpv,reinforced:!!vehicle.reinforced,motorBoost:!!vehicle.motorBoost}:null,vx:velocity.x,vy:velocity.y,vz:velocity.z,vehicle:vehicle?.baseIndex??(vehicle?vehicleSlots.indexOf(vehicle):missionMode?8:-1),x,y,z,yaw:Math.atan2(Math.sin(yaw),Math.cos(yaw))}),
       signal:AbortSignal.timeout(4500)
     });
     if(!response.ok)throw new Error('Connection unavailable');
     const result=await response.json();
-    const players=missionMode?result.players.filter(player=>player.id!==playerId):result.peers;
+    const pilots=missionMode?result.players.filter(player=>!player.selecting):null;
+    const players=pilots?pilots.filter(player=>player.id!==playerId):result.peers;
     const {collision}=result;
     if(vehicle)chat.receive(result,missionMode?result.map:'normal',outgoing);
     if(missionMode){
@@ -1148,7 +1149,7 @@ async function syncPeers(){
       missionPlayers=players;
       myTeam=result.players.find(player=>player.id===playerId)?.team??null;
       botCount=result.bots;
-      mission.syncBots(botCount,missionDrones[2],result.botOrders,result.players,playerId,mapNumber);
+      mission.syncBots(botCount,missionDrones[2],result.botOrders,pilots,playerId,mapNumber);
       if(result.message)el('missionStatus').textContent=result.message;
       if(el('missionTeams').open)renderTeams();
     }
