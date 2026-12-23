@@ -1,4 +1,4 @@
-const CACHE='ac-website-offline-dd181b8393e0';
+const CACHE='ac-website-offline-f27948059928';
 self.addEventListener('install',event=>{
  event.waitUntil((async()=>{
   const response=await fetch('/doload/offline-files.json',{cache:'no-store'});
@@ -23,13 +23,7 @@ self.addEventListener('fetch',event=>{
  if(event.request.method!=='GET'||url.origin!==self.location.origin||!url.pathname.startsWith('/doload/app/'))return;
  event.respondWith((async()=>{
   const cache=await caches.open(CACHE);
-  // A fresh launch picks up the update bootstrap even from an older app cache.
-  if(event.request.mode==='navigate'){
-   try{
-    const fresh=await fetch(event.request,{cache:'no-store',signal:AbortSignal.timeout(3000)});
-    if(fresh.ok)return fresh;
-   }catch{}
-  }
+  // Use the same cached release for the page and its scripts while a new worker installs.
   const response=await cache.match(event.request,{ignoreSearch:true});
   if(!response)return fetch(event.request);
   const range=event.request.headers.get('range');

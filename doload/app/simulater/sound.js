@@ -15,6 +15,13 @@ export function setupSound(button){
   let recordedRotor, recordedRotorGain, rotorLoad;
   const rotors=[];
   let enabled=false, explicitlyMuted=false, startupSelection=0;
+  const startupTones=new Set();
+
+  function stopStartup(){
+    startupSelection++;
+    for(const tone of startupTones)tone.stop();
+    startupTones.clear();
+  }
 
   function initialize(){
     context=new AudioContext();
@@ -113,15 +120,21 @@ export function setupSound(button){
     }
     enabled=!enabled;
     explicitlyMuted=!enabled;
+    if(explicitlyMuted)stopStartup();
     button.setAttribute('aria-pressed',String(enabled));
     button.textContent=enabled?'Sound: On':'Sound: Off';
     updateVolume();
   };
-  document.addEventListener('visibilitychange',updateVolume);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)stopStartup();
+    updateVolume();
+  });
 
   return {
+    stopStartup,
     async startup(name){
-      const selection=++startupSelection;
+      stopStartup();
+      const selection=startupSelection;
       if(!Object.hasOwn(droneAudio,name)||explicitlyMuted||document.hidden)return;
       const profile=droneAudio[name];
       try{
@@ -130,21 +143,25 @@ export function setupSound(button){
       }catch{return;}
       if(selection!==startupSelection||explicitlyMuted||document.hidden)return;
       updateVolume();
-      const now=context.currentTime;
+      const now=context.currentTime+.02;
       profile.boot.forEach((pitch,index)=>{
         const tone=context.createOscillator();
-        tone.setPeriodicWave(rotorWave);
+        tone.type='triangle';
         const envelope=context.createGain();
         const start=now+[0,.22,.5][index];
         const end=start+(index===2?.24:.14);
-        tone.frequency.setValueAtTime(pitch*.65,start);
-        tone.frequency.exponentialRampToValueAtTime(pitch,start+.035);
-        tone.frequency.exponentialRampToValueAtTime(pitch*.91,end);
+        tone.frequency.setValueAtTime(pitch,start);
         envelope.gain.setValueAtTime(.001,start);
-        envelope.gain.exponentialRampToValueAtTime(.085,start+.012);
-        envelope.gain.exponentialRampToValueAtTime(.018,start+.07);
+        envelope.gain.exponentialRampToValueAtTime(.17,start+.012);
+        envelope.gain.exponentialRampToValueAtTime(.08,start+.07);
         envelope.gain.exponentialRampToValueAtTime(.001,end);
         tone.connect(envelope).connect(startupGain);
+        startupTones.add(tone);
+        tone.onended=()=>{
+          startupTones.delete(tone);
+          tone.disconnect();
+          envelope.disconnect();
+        };
         tone.start(start);
         tone.stop(end+.005);
       });

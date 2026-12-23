@@ -10,6 +10,11 @@ export function isNewerSnapshot(peer,player){
 export function receiveSnapshot(peer,player,now){
  const sequence=player.sequence??0;
  if(!isNewerSnapshot(peer,player))return false;
+ // Reset history when a pilot respawns so the new position is not interpolated from the old one.
+ if(Number.isSafeInteger(player.run)){
+  if(Number.isSafeInteger(peer.run)&&player.run!==peer.run)peer.snapshots.length=0;
+  peer.run=player.run;
+ }
  peer.sequence=sequence;
  peer.seen=player.seen;
  peer.received=now;

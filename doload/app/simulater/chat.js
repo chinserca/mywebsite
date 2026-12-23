@@ -15,8 +15,13 @@ export function setupChat(pilotId, clearControls, runCommand) {
 
   function signal(message) {
     status.textContent = message;
-    send.disabled = pending !== null;
+    updateSendButton();
   }
+
+  function updateSendButton() {
+    send.disabled = pending !== null && !input.value.trimStart().startsWith('/');
+  }
+  input.addEventListener('input', updateSendButton);
 
   function setOpen(open) {
     panel.hidden = !open;
@@ -40,12 +45,14 @@ export function setupChat(pilotId, clearControls, runCommand) {
   form.onsubmit = event => {
     event.preventDefault();
     const text = input.value.trim();
-    if (pending || !text) return;
+    if (!text) return;
     if(text.startsWith('/')){
       runCommand(text);
       input.value='';
+      updateSendButton();
       return;
     }
+    if(pending)return;
     if(!connected){signal('Chat is offline. Local flight commands still work.');return;}
     pending = {id: crypto.randomUUID(), text};
     input.value = '';

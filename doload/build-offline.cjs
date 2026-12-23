@@ -6,37 +6,32 @@ const {execFileSync}=require('node:child_process');
 const esbuild=require('esbuild');
 const {Uint8ArrayReader,Uint8ArrayWriter,ZipWriter}=require('@zip.js/zip.js');
 const root=path.resolve(__dirname,'..');
-const passwordFile=path.join(root,'.env.download');
-if(fs.existsSync(passwordFile))process.loadEnvFile(passwordFile);
-const archivePassword=process.env.AC_OFFLINE_ZIP_PASSWORD;
-if(!archivePassword)throw new Error('Set AC_OFFLINE_ZIP_PASSWORD in the environment or .env.download to build the protected ZIP.');
 const site='https://mywebsite-one-beta-41.vercel.app';
-const temp=fs.mkdtempSync(path.join(os.tmpdir(),'ac-offline-'));
-const source=path.join(temp,'source');
 const output=path.join(__dirname,'app');
-const allowed=/^(index\.html|styles\.css|credits\.html|assets\/|game [1-4]\/|website [12]\/|simulater\/|roblox game test\/)/;
 const webFile=/\.(html|js|css|svg|png|jpe?g|webp|mp3|mp4|wav|glb|gif|ico|json)$/i;
 const excluded=/(^|\/)(\.cursor|roblox-studio|node_modules)\//;
-const tracked=execFileSync('git',['ls-tree','-r','--name-only','origin/main'],{cwd:root,encoding:'utf8'}).trim().split('\n');
-const files=tracked.filter(file=>allowed.test(file)&&webFile.test(file)&&!excluded.test(file));
+let source=root;
+
 function write(file,data,base=source){
  const destination=path.join(base,file);
  fs.mkdirSync(path.dirname(destination),{recursive:true});
  fs.writeFileSync(destination,data);
 }
-for(const file of files){
- const data=execFileSync('git',['show','origin/main:'+file],{cwd:root,maxBuffer:50*1024*1024});
- write(file,data);
-}
-// Include current work on the hub and the two actively maintained games.
-for(const folder of ['simulater','roblox game test','website 2']){
- for(const item of fs.readdirSync(path.join(root,folder),{recursive:true})){
-  const file=folder+'/'+item;
-  const full=path.join(root,file);
-  if(fs.statSync(full).isFile()&&webFile.test(file)&&!excluded.test(file))write(file,fs.readFileSync(full));
+function stageSource(){
+ const allowed=/^(index\.html|styles\.css|credits\.html|assets\/|game [1-4]\/|website [12]\/|simulater\/|roblox game test\/)/;
+ const tracked=execFileSync('git',['ls-tree','-r','--name-only','origin/main'],{cwd:root,encoding:'utf8'}).trim().split('\n');
+ for(const file of tracked.filter(file=>allowed.test(file)&&webFile.test(file)&&!excluded.test(file))){
+  write(file,execFileSync('git',['show','origin/main:'+file],{cwd:root,maxBuffer:50*1024*1024}));
  }
+ for(const folder of ['simulater','roblox game test','website 2']){
+  for(const item of fs.readdirSync(path.join(root,folder),{recursive:true})){
+   const file=folder+'/'+item;
+   const full=path.join(root,file);
+   if(fs.statSync(full).isFile()&&webFile.test(file)&&!excluded.test(file))write(file,fs.readFileSync(full));
+  }
+ }
+ for(const file of ['index.html','styles.css','credits.html'])write(file,fs.readFileSync(path.join(root,file)));
 }
-for(const file of ['index.html','styles.css','credits.html'])write(file,fs.readFileSync(path.join(root,file)));
 const offlineNetwork=`<script>
 if(location.protocol==='file:'){
  const originalFetch=window.fetch.bind(window);
@@ -67,22 +62,59 @@ async function bundle(entry){
  });
  return result.outputFiles[0].text.replace(/<\/script/gi,'<\\/script');
 }
+async function offlineHtml(folder){
+ let html=fs.readFileSync(path.join(source,folder,'index.html'),'utf8');
+ const entry=html.match(/<script type="module" src="([^"]+)"[^>]*><\/script>/);
+ if(!entry)throw new Error('Missing module entry in '+folder);
+ const code=await bundle(path.join(source,folder,entry[1].split('?')[0]));
+ html=html.replace(/<script type="importmap">[\s\S]*?<\/script>/g,'');
+ html=html.replace(entry[0],()=>'<script>'+code+'</script>');
+ return html.replace('</head>',offlineNetwork+'</head>');
+}
+function updateWorkerRevision(revision){
+ const file=path.join(__dirname,'sw.js');
+ const worker=fs.readFileSync(file,'utf8').replace(/const CACHE='ac-website-offline-[^']+'/,"const CACHE='ac-website-offline-"+revision+"'");
+ fs.writeFileSync(file,worker);
+}
+function offlinePath(file){
+ return '/doload/app/'+file.split('/').map(encodeURIComponent).join('/');
+}
+async function updateSimulator(){
+ const folder='simulater';
+ const page=(await offlineHtml(folder)).replace('</head>','<script defer src="../update.js"></script></head>');
+ const files=fs.readdirSync(path.join(root,folder),{recursive:true})
+  .filter(item=>webFile.test(item)&&!excluded.test(item)&&fs.statSync(path.join(root,folder,item)).isFile())
+  .map(item=>folder+'/'+item).sort();
+ const digest=crypto.createHash('sha256');
+ for(const file of files){
+  const data=file===folder+'/index.html'?page:fs.readFileSync(path.join(root,file));
+  write(file,data,output);
+  digest.update(data);
+ }
+ const manifestFile=path.join(__dirname,'offline-files.json');
+ const manifest=JSON.parse(fs.readFileSync(manifestFile,'utf8'));
+ const paths=manifest.filter(url=>!url.startsWith('/doload/app/'+folder+'/')).concat(files.map(offlinePath)).sort();
+ const fileList=JSON.stringify(paths);
+ fs.writeFileSync(manifestFile,fileList);
+ digest.update(fileList);
+ updateWorkerRevision(digest.digest('hex').slice(0,12));
+ console.log('Updated installed Simulator assets: '+files.length+' files.');
+}
 async function main(){
+ const passwordFile=path.join(root,'.env.download');
+ if(fs.existsSync(passwordFile))process.loadEnvFile(passwordFile);
+ const archivePassword=process.env.AC_OFFLINE_ZIP_PASSWORD;
+ if(!archivePassword)throw new Error('Set AC_OFFLINE_ZIP_PASSWORD in the environment or .env.download to build the protected ZIP.');
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'ac-offline-'));
+ source=path.join(temp,'source');
+ stageSource();
  fs.mkdirSync(output,{recursive:true});
  for(const file of fs.readdirSync(source,{recursive:true})){
   const full=path.join(source,file);
   if(fs.statSync(full).isFile())write(file,fs.readFileSync(full),output);
  }
  for(const folder of ['simulater','roblox game test','website 2']){
-  const htmlFile=path.join(output,folder,'index.html');
-  let html=fs.readFileSync(htmlFile,'utf8');
-  const entry=html.match(/<script type="module" src="([^"]+)"[^>]*><\/script>/);
-  if(!entry)throw new Error('Missing module entry in '+folder);
-  const code=await bundle(path.join(source,folder,entry[1].split('?')[0]));
-  html=html.replace(/<script type="importmap">[\s\S]*?<\/script>/g,'');
-  html=html.replace(entry[0],()=>'<script>'+code+'</script>');
-  html=html.replace('</head>',offlineNetwork+'</head>');
-  write(folder+'/index.html',html,output);
+  write(folder+'/index.html',await offlineHtml(folder),output);
  }
  // Supabase is bundled locally so catalog pages can open without fetching a CDN.
  const supabase=await bundle(path.join(root,'doload/supabase-entry.js'));
@@ -120,16 +152,13 @@ async function main(){
   await archive.add('AC Website/'+file,contents);
  }
  write('ac-website-offline.zip',await archive.close(),__dirname);
- const paths=appFiles.map(file=>'/doload/app/'+file.split('/').map(encodeURIComponent).join('/'));
+ const paths=appFiles.map(offlinePath);
  write('offline-files.json',JSON.stringify(paths),__dirname);
  const digest=crypto.createHash('sha256');
  for(const file of appFiles)digest.update(fs.readFileSync(path.join(output,file)));
- const revision=digest.digest('hex').slice(0,12);
- const workerFile=path.join(__dirname,'sw.js');
- const worker=fs.readFileSync(workerFile,'utf8').replace(/const CACHE='ac-website-offline-[^']+'/,"const CACHE='ac-website-offline-"+revision+"'");
- fs.writeFileSync(workerFile,worker);
-
+ updateWorkerRevision(digest.digest('hex').slice(0,12));
  console.log('Built complete website app: '+appFiles.length+' files.');
  console.log('Download size: '+(fs.statSync(path.join(__dirname,'ac-website-offline.zip')).size/1024/1024).toFixed(1)+' MB');
 }
-main().catch(error=>{console.error(error);process.exitCode=1});
+const build=process.argv.includes('--simulator-only')?updateSimulator:main;
+build().catch(error=>{console.error(error);process.exitCode=1});

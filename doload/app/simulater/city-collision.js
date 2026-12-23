@@ -4,12 +4,12 @@ export function obstacleTop(obstacle, x) {
   return height - (height - gableBase) * Math.min(1, Math.abs(x - obstacle.x) / width);
 }
 
-function penetration(obstacle, x, y, z) {
+function penetration(obstacle, x, y, z, margin=1) {
   if (y < (obstacle.minY ?? 0) || y >= obstacleTop(obstacle, x)) return 0;
   const dx = Math.abs(x - obstacle.x);
   const dz = Math.abs(z - obstacle.z);
-  if (obstacle.radius) return Math.max(0, obstacle.radius + 1 - Math.hypot(dx, dz));
-  return Math.max(0, Math.min(obstacle.width + 1 - dx, obstacle.depth + 1 - dz));
+  if (obstacle.radius) return Math.max(0, obstacle.radius + margin - Math.hypot(dx, dz));
+  return Math.max(0, Math.min(obstacle.width + margin - dx, obstacle.depth + margin - dz));
 }
 
 export function entranceWalls({x,z,width,depth,height}, doorWidth=4.8, doorHeight=3.8) {
@@ -43,4 +43,30 @@ export function blocksMotion(obstacles, fromX, fromZ, toX, y, toZ) {
     if (previous > 0 && next <= previous && next <= 1) return false;
     return next >= previous;
   });
+}
+
+// Return the fraction of the path a camera can travel before its near plane reaches a wall.
+export function cameraClearance(obstacles,start,end){
+  const dx=end.x-start.x,dy=end.y-start.y,dz=end.z-start.z;
+  const distance=Math.hypot(dx,dy,dz);
+  if(distance===0)return 1;
+  const margin=.16;
+  const steps=Math.ceil(distance/.22);
+  const lowX=Math.min(start.x,end.x),highX=Math.max(start.x,end.x);
+  const lowZ=Math.min(start.z,end.z),highZ=Math.max(start.z,end.z);
+  let allowed=1;
+  for(const obstacle of obstacles){
+    const width=(obstacle.radius??obstacle.width)+margin;
+    const depth=(obstacle.radius??obstacle.depth)+margin;
+    if(lowX>obstacle.x+width||highX<obstacle.x-width||
+       lowZ>obstacle.z+depth||highZ<obstacle.z-depth)continue;
+    for(let step=1;step<=steps&&step/steps<=allowed;step++){
+      const fraction=step/steps;
+      if(penetration(obstacle,start.x+dx*fraction,start.y+dy*fraction,start.z+dz*fraction,margin)>0){
+        allowed=(step-1)/steps;
+        break;
+      }
+    }
+  }
+  return allowed;
 }
