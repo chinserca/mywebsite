@@ -696,6 +696,7 @@ function resetVehicle(){
   stabilizedHeading=0;
   health=vehicle.health;
   lastImpact=-Infinity;
+  lastFlightReadout=-Infinity;
   spinRemaining=0;
   landed=vehicle.kind==='drone';
   battery=100;
@@ -882,7 +883,8 @@ const direction=(positive,negative)=>Number(keys.has(positive))-Number(keys.has(
 const wish=new THREE.Vector3();
 const proposed=new THREE.Vector3();
 const wind=new THREE.Vector3();
-let lastWindReadout=-Infinity;
+let lastWindReadout=-Infinity,lastFlightReadout=-Infinity;
+const telemetry=el('telemetry'),batteryMeter=el('battery'),batteryValue=el('batteryValue');
 const lowerBound=new THREE.Vector3(-cityLimit,0,-cityLimit);
 const upperBound=new THREE.Vector3(cityLimit,48,cityLimit);
 function surfaceBelow(x,z,maxY,clearance){
@@ -1072,15 +1074,23 @@ function tick(now){
     model.position.copy(position);
     model.rotation.y=yaw;
     model.visible=!firstPerson;
-    if(drone){
-      el('battery').value=battery;
-      el('batteryValue').textContent=Math.ceil(battery)+'%'+(health&&emergencyLanding&&!landed?' · Emergency descent':health&&landed&&battery<100?' · Charging':'');
-    }
     const groundSpeed=Math.hypot(velocity.x,velocity.z);
     const rotorSteer=drone&&!hovering?direction('arrowright','arrowleft'):0;
     sound.update(vehicle,groundSpeed,velocity.y,wind.length(),keys.has('w')||keys.has('s'),Number(!!lift)+Number(!!boost),health>0&&(!drone||!landed&&!collisionFall),firstPerson,rotorSteer);
-    const kmh=Math.round(groundSpeed*3.6);
-    el('telemetry').textContent=kmh+' km/h'+(drone||vehicle.thrusters?' · Altitude '+position.y.toFixed(1)+' m'+(drone&&!health?(wreckLanded?' · Crashed':' · Falling'):landed?' · Landed':hovering?' · Hover locked':''):'');
+    if(now-lastFlightReadout>=100){
+      lastFlightReadout=now;
+      const kmh=Math.round(groundSpeed*3.6);
+      const flightState=drone&&!health?(wreckLanded?' · Crashed':' · Falling')
+        :landed?' · Landed':hovering?' · Hover locked':'';
+      const readout=kmh+' km/h'+(drone||vehicle.thrusters?' · Altitude '+position.y.toFixed(1)+' m'+flightState:'');
+      if(telemetry.textContent!==readout)telemetry.textContent=readout;
+      if(drone){
+        const percent=Math.ceil(battery);
+        const suffix=health&&emergencyLanding&&!landed?' · Emergency descent':health&&landed&&battery<100?' · Charging':'';
+        if(batteryMeter.value!==percent)batteryMeter.value=percent;
+        if(batteryValue.textContent!==percent+'%'+suffix)batteryValue.textContent=percent+'%'+suffix;
+      }
+    }
     if(raceStart!==null&&position.distanceTo(marker.position)<4){
       nextGate++;
       if(nextGate<routes[vehicle.kind].length)showGate();
@@ -1232,8 +1242,10 @@ function updatePeers(dt){
     labelPosition.y+=2.1;
     labelPosition.project(camera);
     peer.label.hidden=!!indoors||!vehicle||labelPosition.z<-1||labelPosition.z>1||Math.abs(labelPosition.x)>1||Math.abs(labelPosition.y)>1;
-    peer.label.style.left=(labelPosition.x+1)*50+'%';
-    peer.label.style.top=(1-labelPosition.y)*50+'%';
+    if(!peer.label.hidden){
+      peer.label.style.left=(labelPosition.x+1)*50+'%';
+      peer.label.style.top=(1-labelPosition.y)*50+'%';
+    }
   }
 }
 function renderTeams(){
