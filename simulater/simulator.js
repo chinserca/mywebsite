@@ -1147,6 +1147,9 @@ async function syncPeers(){
     return;
   }
   if(!navigator.onLine){
+    missionOnline=false;
+    missionPlayers=[];
+    for(const [id,peer] of peers)removePeer(id,peer);
     el('online').textContent='Offline · solo play';
     chat.disconnect('Chat is offline.');
     setTimeout(syncPeers,2000);
