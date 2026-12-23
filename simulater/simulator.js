@@ -18,6 +18,8 @@ if(new URLSearchParams(location.search).get('mode')==='pc'){
 }else{
   startFlight();
 }
+document.documentElement.dataset.simulatorReady='true';
+document.dispatchEvent(new Event('simulator-ready'));
 
 function startFlight(){
 const el = id => document.getElementById(id);
