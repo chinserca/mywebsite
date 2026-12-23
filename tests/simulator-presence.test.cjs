@@ -115,3 +115,13 @@ test('Normal flight detects a crossing between position updates at the same alti
   assert.equal(response.collision,heightGap===0);
  }
 });
+
+test('both pilots can recover a collision result after a lost response',async()=>{
+ const api=server();
+ const flight={y:10,grounded:false,canCollide:true,run:1};
+ await api.send({...first,...flight});
+ assert.equal((await api.send({...observer,...flight})).collision,true);
+ assert.equal((await api.send({...observer,...flight,x:8,sequence:2})).collision,true);
+ assert.equal((await api.send({...first,...flight,x:-8,sequence:2})).collision,true);
+ assert.equal((await api.send({...observer,...flight,x:20,sequence:3,run:2})).collision,false);
+});

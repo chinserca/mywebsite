@@ -82,7 +82,8 @@ module.exports=async function handler(req,res){
      &&dronesOverlap(player,peer));
     if(other){
      collision=true;
-     await cache.set(collisionKey(other),true,{ttl:6});
+     // The initiating pilot also needs the result if the first response is lost.
+     await Promise.all([player,other].map(pilot=>cache.set(collisionKey(pilot),true,{ttl:6})));
     }
    }
   }
