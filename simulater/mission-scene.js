@@ -9,10 +9,11 @@ const completionMessages={
 };
 const headings=['N','NE','E','SE','S','SW','W','NW'];
 
-export function createMissionScene({scene, mesh, box, camera, canvas, createModel, obstacles, blocksMotion, onStatus}){
+export function createMissionScene({scene, mesh, box, camera, canvas, createModel, obstacles, blocksMotion, cargoSurface, onStatus}){
   const group=new THREE.Group();
   scene.add(group);
   const cargo=[];
+  const fallingCargo=new Map();
   const bots=[];
   let botOrders={},pilotPositions=new Map(),playerId,botMap;
   const ray=new THREE.Raycaster();
@@ -136,12 +137,12 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
     if(!carried)return;
     offset.set(0,0,-2).applyAxisAngle(THREE.Object3D.DEFAULT_UP,yaw).add(position);
     carried.position.set(offset.x,Math.max(.7,position.y-1.2),offset.z);
-    if(blocksMotion(obstacles,position.x,position.z,offset.x,carried.position.y,offset.z)){
-      carried.position.copy(carried.userData.home);
-    }
+    if(cargoBlocked(carried,position))carried.position.copy(carried.userData.home);
+    else if(carried.position.y>.7)fallingCargo.set(carried,0);
     if(objective?.kind==='cargo'&&objective.source===carried){
       const [x,z]=objective.target;
       if(position.y<=.7&&Math.hypot(position.x-x,position.z-z)<=5){
+        fallingCargo.delete(carried);
         carried.position.set(x+3,.7,z);
         finish('Cargo delivery complete.');
       }
@@ -171,6 +172,7 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
     }
     if(cargoBlocked(crate,position)){onStatus('An obstacle is blocking the cargo.');return;}
     carried=crate;
+    fallingCargo.delete(crate);
     onStatus('Cargo attached. Use Cargo again or right-click to release.');
   }
   function setBots(count, config){
@@ -231,6 +233,15 @@ export function createMissionScene({scene, mesh, box, camera, canvas, createMode
       }
     }
     if(carried)carried.position.copy(offset.set(0,-1.2,0).applyAxisAngle(THREE.Object3D.DEFAULT_UP,yaw).add(position)).y=Math.max(.7,position.y-1.2);
+    for(const [crate,speed] of fallingCargo){
+      const {x,y,z}=crate.position;
+      const nextSpeed=speed+18*dt;
+      const nextY=y-nextSpeed*dt;
+      const floor=cargoSurface(x,z,y);
+      crate.position.y=Math.max(floor,nextY);
+      if(nextY<=floor)fallingCargo.delete(crate);
+      else fallingCargo.set(crate,nextSpeed);
+    }
     updateObjective(position,dt,flight);
   }
   function pilotPose(number){

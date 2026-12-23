@@ -3,7 +3,7 @@ import {startPcBuild} from './pc-build.js?v=pc-upgrades';
 import {createCityTraffic} from './city-traffic.js';
 import {setupChat} from './chat.js?v=commands';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
-import {createMissionScene} from './mission-scene.js?v=cargo-action';
+import {createMissionScene} from './mission-scene.js?v=cargo-fall';
 import {blocksMotion, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=lobby';
 import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
@@ -801,6 +801,7 @@ function damage(amount,now){
     speed=0;
     clearCourse();
     mission?.cancel();
+    mission?.drop(position,yaw);
     el('raceStatus').textContent='Vehicle wrecked. Select Reset vehicle to repair it.';
   }else{
     el('raceStatus').textContent='Impact · '+Math.ceil(amount)+' damage';
@@ -1164,6 +1165,7 @@ async function syncPeers(){
       lastImpact=-Infinity;
       damage(30,now);
       collisionFall=true;
+      mission?.drop(position,yaw);
       hovering=false;
       el('hover').setAttribute('aria-pressed','false');
       keys.clear();
@@ -1243,6 +1245,7 @@ function renderTeams(){
 if(missionMode){
   document.querySelector('#picker h1').textContent='Mission drones';
   mission=createMissionScene({scene,mesh,box,camera,canvas:renderer.domElement,createModel,obstacles,blocksMotion,
+    cargoSurface:(x,z,y)=>surfaceBelow(x,z,y,.7),
     onStatus:message=>{el('missionStatus').textContent=message;}});
   function useCargo(event){
     if(indoors||!vehicle?.cargo||!health||collisionFall)return;
