@@ -4,7 +4,7 @@ import {createCityTraffic} from './city-traffic.js';
 import {setupChat} from './chat.js?v=commands';
 import {missionLimit,missionPads,landingCircle,movePilot} from './mission-map.js?v=ai-orders';
 import {createMissionScene} from './mission-scene.js?v=cargo-fall';
-import {blocksMotion, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=lobby';
+import {blocksMotion, cameraClearance, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=camera-clearance';
 import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
@@ -660,7 +660,9 @@ function placeCamera(dt){
   }
   const drone=vehicle.kind==='drone';
   if(firstPerson&&vehicle.fpv){
-    camera.position.set(0,.18,-.9).applyQuaternion(model.quaternion).add(position);
+    cameraOffset.set(0,.18,-.9).applyQuaternion(model.quaternion).add(position);
+    const clearance=cameraClearance(indoors?lobby.obstacles:flightObstacles,position,cameraOffset);
+    camera.position.copy(position).lerp(cameraOffset,clearance);
     camera.quaternion.copy(model.quaternion);
     return;
   }
@@ -669,7 +671,10 @@ function placeCamera(dt){
   if(indoors){
     cameraOffset.clamp(new THREE.Vector3(-20.5,.6,-17.5),new THREE.Vector3(20.5,7.65,17.5));
   }
-  camera.position.lerp(cameraOffset,dt?1-Math.exp(-dt*10):1);
+  cameraOffset.lerpVectors(camera.position,cameraOffset,dt?1-Math.exp(-dt*10):1);
+  const cameraColliders=indoors?lobby.obstacles:drone?flightObstacles:obstacles;
+  const clearance=cameraClearance(cameraColliders,position,cameraOffset);
+  camera.position.copy(position).lerp(cameraOffset,clearance);
   look.set(0,firstPerson?(drone?.17:1.12):.2,firstPerson?-24:-4).applyAxisAngle(up,heading).add(position);
   camera.lookAt(look);
 }

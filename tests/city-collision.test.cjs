@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {blocksMotion, obstacleTop} = require('../simulater/city-collision.js');
+const {blocksMotion, cameraClearance, obstacleTop} = require('../simulater/city-collision.js');
 
 const wall = {x: 0, z: 0, width: 4, depth: 7, height: 20};
 
@@ -57,4 +57,21 @@ test('follow navigation climbs early for low roofs and routes around tall towers
   assert.ok(Math.abs(tall.z)>6.5);
   assert.ok(tall.y<=48);
   assert.deepEqual(routeFollow(x,goal,[],48),goal);
+});
+
+
+test('a chase camera stops before a wall even when its desired position is beyond the wall',()=>{
+ const start={x:6,y:10,z:0};
+ const end={x:-6,y:10,z:0};
+ const fraction=cameraClearance([wall],start,end);
+ const cameraX=start.x+(end.x-start.x)*fraction;
+ assert.ok(cameraX>=4.16&&cameraX<4.40);
+});
+
+test('a clear camera path over a roof or through a lobby door stays at full distance',()=>{
+ assert.equal(cameraClearance([wall],{x:6,y:22,z:0},{x:-6,y:22,z:0}),1);
+ const {entranceWalls}=require('../simulater/city-collision.js');
+ const lobby=entranceWalls(wall);
+ assert.equal(cameraClearance(lobby,{x:0,y:2,z:10},{x:0,y:2,z:5}),1);
+ assert.ok(cameraClearance(lobby,{x:3,y:2,z:10},{x:3,y:2,z:5})<1);
 });
