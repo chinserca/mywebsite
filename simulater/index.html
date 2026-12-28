@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Simulator</title>
-<link rel="stylesheet" href="style.css?v=rc-flight">
+<link rel="stylesheet" href="style.css?v=dji-city">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -24,6 +24,7 @@
  <h1>Simulator</h1>
  <p id="pickerGuide">Pick a vehicle to explore the city or follow the checkpoints.</p>
  <p data-controller></p>
+ <button type="button" data-controller-setup>Controller setup</button>
  <div id="vehicles"></div>
  <p id="error" role="status"></p>
 </main>
@@ -35,7 +36,7 @@
  <p id="flightPower" hidden></p>
  <p id="controls"></p>
  <p data-controller></p>
- <div class="buttons"><button id="camera">View · Chase</button><button id="reset">Reset vehicle</button><button id="course" aria-pressed="false">Start course</button><button id="hover" hidden aria-pressed="false">Hover · Space</button><button id="sound" aria-pressed="false">Sound: Off</button><button id="toggleChat" aria-controls="chatPanel" aria-expanded="false">Chat</button></div>
+ <div class="buttons"><button type="button" data-controller-setup>Controller setup</button><button id="camera">View · Chase</button><button id="reset">Reset vehicle</button><button id="course" aria-pressed="false">Start course</button><button id="hover" hidden aria-pressed="false">Hover · Space</button><button id="sound" aria-pressed="false">Sound: Off</button><button id="toggleChat" aria-controls="chatPanel" aria-expanded="false">Chat</button></div>
  <p id="raceStatus" role="status"></p>
  <p id="followStatus" role="status"></p>
  <button id="pickFollow" type="button" aria-pressed="false" hidden>Pick follow target</button>
@@ -77,6 +78,19 @@
  </form>
  <p id="chatStatus" role="status"></p>
 </aside>
+<dialog id="controllerSetup" aria-labelledby="controllerTitle">
+ <h2 id="controllerTitle">Controller setup</h2>
+ <p>For a DJI FPV Remote Controller 2 or 3, connect a USB data cable to your computer and turn on the controller. Move a stick or use Connect DJI USB in desktop Chrome or Edge.</p>
+ <p id="controllerDetected">Waiting for controller input…</p>
+ <p>Hold both sticks in the middle, including the throttle if it doesn’t center itself. Then start calibration.</p>
+ <div class="buttons">
+   <button type="button" id="djiConnect">Connect DJI USB</button>
+   <button type="button" id="controllerBegin">Start calibration</button>
+   <button type="button" id="controllerCapture" hidden>Set axis</button>
+   <button type="button" id="controllerDone">Done</button>
+ </div>
+ <p role="status"></p>
+</dialog>
 <dialog id="missionTeams" aria-labelledby="missionTeamsTitle">
  <h2 id="missionTeamsTitle">Teams</h2>
  <p id="teamStatus" role="status"></p>
@@ -141,6 +155,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=ready" defer></script>
-<script type="module" src="simulator.js?v=controller"></script>
+<script type="module" src="simulator.js?v=dji-city"></script>
 </body>
 </html>

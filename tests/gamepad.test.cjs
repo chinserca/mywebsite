@@ -62,3 +62,26 @@ test('restricted browsers and controllers without flight axes retain keyboard fa
   assert.equal(createControllerReader(()=>{throw Error('Access denied');})(),null);
   assert.equal(createControllerReader(()=>[{ ...pad(), axes:[0,0], mapping:'' }])(),null);
 });
+
+test('calibration maps reversed and reordered radio sticks with an extra dial',async()=>{
+  const {captureAxis,createControllerReader}=await readerModule;
+  const radio={...pad(),id:'DJI FPV',mapping:'',axes:[0,0,.18,0,1]};
+  const centers=[...radio.axes];
+  const mapping=[];
+  for(const [index,value] of [[3,-1],[2,1],[0,1],[1,-1]]){
+    const values=[...centers];
+    values[index]=value;
+    mapping.push(captureAxis(centers,values,mapping));
+  }
+  assert.deepEqual(mapping.map(axis=>[axis.index,axis.sign]),[[3,-1],[2,1],[0,1],[1,-1]]);
+  const read=createControllerReader(()=>[radio],()=>mapping);
+  assert.equal(read().controls.vertical,0);
+  radio.axes=[.58,-1,.59,-1,1];
+  radio.buttons[0].value=1;
+  const result=read();
+  assert(result.calibrated);
+  assert.equal(result.controls.yaw,1);
+  assert.equal(result.controls.forward,1);
+  assert(Math.abs(result.controls.vertical-.40476)<.001);
+  assert(!result.controls.action);
+});

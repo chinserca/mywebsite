@@ -103,3 +103,9 @@ h1 { margin: 0; }
 .fpv-reticle { position: absolute; left: 50%; top: 50%; width: 17px; height: 17px; transform: translate(-50%, -50%); border: 1px solid currentColor; border-radius: 50%; box-shadow: 0 0 3px #10202d; }
 .fpv-instruments { position: absolute; display: flex; gap: clamp(8px, 2vw, 20px); bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); white-space: nowrap; background: #101f30c7; border-radius: 6px; padding: 8px 12px; font: 600 .79rem ui-monospace, monospace; }
 @media (max-width: 1100px), (pointer: coarse) { .fpv-instruments { bottom: max(124px, calc(env(safe-area-inset-bottom) + 118px)); } }
+
+#picker [data-controller-setup] { margin-bottom: 16px; }
+#controllerSetup { width: min(530px, calc(100% - 28px)); max-height: 80dvh; padding: 21px; border: 1px solid #6595b4; border-radius: 16px; background: #142a3e; color: #f1f7fc; }
+#controllerSetup::backdrop { background: #071724b8; }
+#controllerSetup h2 { margin-top: 0; }
+#controllerSetup p { line-height: 1.48; }

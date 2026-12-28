@@ -13,7 +13,10 @@ import {setupSound} from './sound.js?v=controller';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {animatePlane,buildPlane,flyPlane,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js';
 import {createFlightSky,lawnTexture} from './flight-scenery.js?v=backyard';
-import {createControllerReader,noController} from './gamepad.js';
+import {createControllerReader,noController} from './gamepad.js?v=dji';
+import {createDjiInput} from './dji-controller.js';
+import {setupController} from './controller-setup.js';
+import {addCityDetails,cityWindowTexture} from './city-details.js';
 import {backyard,createBackyard,inBackyard,inBackyardScenery} from './backyard.js?v=woods';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js?v=rc-flight';
 
@@ -114,6 +117,7 @@ ground.castShadow=false;
 const obstacles=[];
 const roofs=[];
 const entrances=[];
+const streetscapeBlocks=[];
 const avenueRadius=missionMode?10:8;
 const avenueXs=Array.from({length:avenueRadius*2+1},(_,index)=>(index-avenueRadius)*54);
 const streetRadius=missionMode?9:7;
@@ -155,7 +159,7 @@ for(const x of avenueXs){
 }
 for(const z of streetZs){
   const street=new THREE.Mesh(new THREE.BoxGeometry(roadLength,.045,11),asphalt);
-  street.position.set(0,.015,z);
+  street.position.set(0,.017,z);
   street.receiveShadow=true;
   scene.add(street);
   for(let x=-cityLimit+8;x<=cityLimit-8;x+=8){
@@ -173,45 +177,7 @@ laneMarks.forEach(([x,z,horizontal],i)=>{
 });
 scene.add(marks);
 
-function facadeTexture(style){
-  const canvas=document.createElement('canvas');
-  canvas.width=128;
-  canvas.height=256;
-  const ink=canvas.getContext('2d');
-  ink.fillStyle=['#a2aeb7','#af7661','#718a9c','#c9b894'][style];
-  ink.fillRect(0,0,128,256);
-  for(let floor=0;floor<8;floor++){
-    const y=floor*32;
-    ink.fillStyle=style===1?'#c3917d':'#9faeb4';
-    ink.fillRect(0,y+28,128,style===1?1:3);
-    if(style===1)for(let row=5;row<28;row+=6){
-      ink.fillRect(0,y+row,128,1);
-      for(let x=(row%2)*8;x<128;x+=16)ink.fillRect(x,y+row,1,6);
-    }
-    const columns=style===2?6:style===3?3:4;
-    const pitch=128/columns;
-    for(let column=0;column<columns;column++){
-      const x=column*pitch+4;
-      const windowWidth=pitch-(style===2?6:12);
-      const glass=ink.createLinearGradient(x,y+4,x+windowWidth,y+26);
-      glass.addColorStop(0,style===2?'#92b8c9':'#698591');
-      glass.addColorStop(1,(floor*7+column)%9===0?'#dbc59b':'#344d5d');
-      ink.fillStyle='#555b5b';
-      ink.fillRect(x-1,y+3,windowWidth+2,24);
-      ink.fillStyle=glass;
-      ink.fillRect(x,y+4,windowWidth,22);
-      if(style===3){
-        ink.fillStyle='#e0ceb0';
-        ink.fillRect(x+windowWidth/2,y+4,1,22);
-      }
-    }
-  }
-  const texture=new THREE.CanvasTexture(canvas);
-  texture.colorSpace=THREE.SRGBColorSpace;
-  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-  return texture;
-}
-const facades=[0,1,2,3].map(facadeTexture);
+const facades=[0,1,2,3].map(cityWindowTexture);
 const roofMaterial=material(0x656c72);
 const parks=[{x:27,z:29.5},{x:-81,z:92.5},{x:81,z:-96.5}];
 const lawn=material(0xffffff);
@@ -252,6 +218,7 @@ for(let column=0;column<avenueXs.length-1;column++){
     const x=(avenueXs[column]+avenueXs[column+1])/2;
     const z=(streetZs[row]+streetZs[row+1])/2;
     if(!missionMode&&(inBackyardScenery(x,z)||Math.abs(x-runway.x)<29&&Math.abs(z-runway.z)<105))continue;
+    streetscapeBlocks.push({x,z});
     const block=new THREE.Mesh(new THREE.BoxGeometry(42,.12,51),concrete);
     block.position.set(x,.02,z);
     block.receiveShadow=true;
@@ -269,7 +236,9 @@ for(let column=0;column<avenueXs.length-1;column++){
     for(const offset of [-12,12]){
       const tower=(column*7+row*3+(offset>0?1:0))%9===0;
       const style=(column*3+row+(offset>0?1:0))%facades.length;
-      const height=style===3&&!tower?5+(row+column)%4:7+Math.round(center*(tower?43:24))+(column*13+row*7+offset+12)%12;
+      const district=Math.min(1,Math.hypot(x*.8,z+35)/390);
+      const height=style===3&&!tower?5+(row+column)%4
+        :6+Math.round((1-district)*(tower?45:23))+(column*13+row*7+offset+12)%12;
       const width=16+(column+row)%4;
       const depth=19+(column*3+row)%7;
       const side=material(0xffffff);
@@ -320,8 +289,23 @@ for(let column=0;column<avenueXs.length-1;column++){
         roofs.push(crown);
       }
       if(tower){
-        box(width*.56,2,depth*.55,0x58656c,building.position.x,height+1,building.position.z);
-        const roofCap={x:building.position.x,z:building.position.z,width:width*.28,depth:depth*.275,height:height+2};
+        const towerX=building.position.x,towerZ=building.position.z;
+        const terrace=style===2&&Math.hypot(x,z)<165;
+        if(terrace){
+          box(width*.89,.30,depth*.9,0x757e79,towerX,height+.15,towerZ);
+          box(width*.78,.14,depth*.78,0x677952,towerX,height+.38,towerZ);
+          for(const sign of [-1,1]){
+            const rail=box(width*.87,.64,.065,0x8bafb3,towerX,height+.59,towerZ+sign*depth*.433);
+            rail.material.metalness=.24;
+            rail.material.roughness=.31;
+          }
+          const terraceBounds={x:towerX,z:towerZ,width:width*.445,depth:depth*.45,minY:height,height:height+.49};
+          obstacles.push(terraceBounds);
+          roofs.push(terraceBounds);
+        }
+        const capHeight=terrace?4.55:2;
+        box(width*.56,capHeight,depth*.55,terrace?0x6a8d93:0x58656c,towerX,height+capHeight/2,towerZ);
+        const roofCap={x:towerX,z:towerZ,width:width*.28,depth:depth*.275,minY:height,height:height+capHeight};
         obstacles.push(roofCap);
         roofs.push(roofCap);
       }
@@ -432,11 +416,8 @@ for(const [x,z] of junctions){
     lamp.material.emissiveIntensity=.8;
     obstacles.push({x:poleX,z:poleZ,radius:.12,height:6.6});
   }
-  for(let stripe=-4;stripe<=4;stripe+=2){
-    box(.9,.015,2.4,0xf4f1dc,x+stripe,.05,z+6.5);
-    box(2.4,.015,.9,0xf4f1dc,x+6.5,.05,z+stripe);
-  }
 }
+addCityDetails(scene,avenueXs,streetZs,streetscapeBlocks,junctions);
 const updateTraffic=createCityTraffic(scene,box);
 const routes = {
   plane:[[405,6,-274],[405,15,-338],[365,28,-365],[310,32,-330],[260,34,-283]],
@@ -926,7 +907,7 @@ el('hud').addEventListener('click',event=>{
   if(event.detail>0&&event.target instanceof HTMLButtonElement)event.target.blur();
 });
 addEventListener('keydown',event=>{
-  if(!vehicle||el('chatPanel').contains(event.target)||el('missionTeams').open||event.ctrlKey||event.metaKey||event.altKey)return;
+  if(!vehicle||el('chatPanel').contains(event.target)||el('missionTeams').open||el('controllerSetup').open||event.ctrlKey||event.metaKey||event.altKey)return;
   const key=event.key.toLowerCase();
   if(key===' '&&event.target instanceof HTMLElement&&event.target.closest('button,a'))return;
   if(key===' '&&vehicle.kind==='drone'){
@@ -959,7 +940,34 @@ for(const button of document.querySelectorAll('[data-key]')){
   for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,()=>keys.delete(button.dataset.key));
 }
 const direction=(positive,negative)=>Number(keys.has(positive))-Number(keys.has(negative));
-const readController=createControllerReader(()=>navigator.getGamepads?.());
+const dji=createDjiInput(navigator.hid);
+const calibrations=new Map();
+function savedCalibration(id){
+  if(!calibrations.has(id)){
+    let profile=null;
+    try{
+      const stored=JSON.parse(localStorage.getItem('ac-flight-sticks:'+id));
+      if(Array.isArray(stored)&&stored.length===4&&stored.every(axis=>
+        axis&&Number.isInteger(axis.index)&&axis.index>=0&&[1,-1].includes(axis.sign)&&
+        Number.isFinite(axis.center)&&Math.abs(axis.center)<=1))profile=stored;
+    }catch{}
+    calibrations.set(id,profile);
+  }
+  return calibrations.get(id);
+}
+const readController=createControllerReader(()=>{
+  const direct=dji.sample();
+  return direct?[direct]:navigator.getGamepads?.();
+},savedCalibration);
+const controllerDialog=el('controllerSetup');
+let returnToNeutral=false;
+const updateControllerSetup=setupController(controllerDialog,()=>dji.connect(),(id,profile)=>{
+  calibrations.set(id,profile);
+  try{localStorage.setItem('ac-flight-sticks:'+id,JSON.stringify(profile));}catch{}
+},()=>{
+  keys.clear();
+  returnToNeutral=true;
+});
 const controllerLabels=document.querySelectorAll('[data-controller]');
 let controllerStatus;
 const controllerHelp={
@@ -970,19 +978,28 @@ const controllerHelp={
 const mixed=(analog,positive,negative)=>THREE.MathUtils.clamp(analog+direction(positive,negative),-1,1);
 function controllerInput(){
   const device=readController();
+  updateControllerSetup(device);
+  const isDji=device&&/dji|2ca3/i.test(device.id);
+  const requiresCalibration=isDji&&!device.calibrated;
   const kind=vehicle?.kind;
   const help=vehicle?.thrusters
     ? 'Left stick steer · triggers drive or reverse · A / Cross lift · RB / R1 boost · X / Square camera'
     : controllerHelp[kind];
-  const status=device
-    ? (device.standard?'Controller connected':'Controller connected · Generic layout')+(help?' · '+help:'')
-    : typeof navigator.getGamepads==='function'?'Connect a controller and press a button':'Controller unavailable in this browser';
+  const status=requiresCalibration?'DJI controller detected · Open Controller setup to calibrate'
+    : device?.standard?'Controller connected'+(help?' · '+help:'')
+    : device?'Controller connected · Sticks active · Use keyboard or touch for buttons'
+    : 'Connect a controller and move a stick or press a button';
   if(status!==controllerStatus){
     controllerStatus=status;
     for(const label of controllerLabels)label.textContent=status;
   }
-  if(!device||!vehicle||document.hidden||!document.hasFocus()||
-    el('chatPanel').contains(document.activeElement)||el('missionTeams').open)return noController;
+  if(!device||requiresCalibration||!vehicle||document.hidden||!document.hasFocus()||
+    controllerDialog.open||el('chatPanel').contains(document.activeElement)||el('missionTeams').open)return noController;
+  if(returnToNeutral){
+    const {forward,strafe,yaw,vertical}=device.controls;
+    if(forward||strafe||yaw||vertical)return noController;
+    returnToNeutral=false;
+  }
   return device.controls;
 }
 const wish=new THREE.Vector3();

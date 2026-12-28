@@ -14,7 +14,27 @@ export const noController=Object.freeze({
   flaps:false,boost:false,action:false,actionPressed:false,cameraPressed:false
 });
 
-export function createControllerReader(getPads){
+export function captureAxis(center,current,used){
+  let strongest=.42, selection=null;
+  for(let index=0;index<center.length;index++){
+    if(used.some(axis=>axis.index===index))continue;
+    const delta=current[index]-center[index];
+    if(Math.abs(delta)<=strongest)continue;
+    strongest=Math.abs(delta);
+    selection={index,sign:Math.sign(delta),center:center[index]};
+  }
+  return selection;
+}
+
+function calibratedAxis(values,mapping){
+  const value=values[mapping.index];
+  if(!Number.isFinite(value))return 0;
+  const distance=value-mapping.center;
+  const range=distance<0?1+mapping.center:1-mapping.center;
+  return mapping.sign*axis(distance/Math.max(.2,range));
+}
+
+export function createControllerReader(getPads,getCalibration=()=>null){
   let selected=null,heldAction=false,heldCamera=false;
   return ()=>{
     let pad;
@@ -30,11 +50,14 @@ export function createControllerReader(getPads){
     if(!pad){selected=null;heldAction=heldCamera=false;return null;}
     const standard=pad.mapping==='standard';
     const same=pad.index===selected;
-    const leftX=axis(pad.axes[0]), leftY=-axis(pad.axes[1]);
-    const rightX=axis(pad.axes[2]), rightY=-axis(pad.axes[3]);
-    const action=button(pad,0)>.5;
-    const camera=button(pad,2)>.5;
-    const bumper=button(pad,5)>.5;
+    const id=pad.id??String(pad.index);
+    const calibration=getCalibration(id);
+    const [leftX,leftY,rightX,rightY]=calibration
+      ? calibration.map(mapping=>calibratedAxis(pad.axes,mapping))
+      : [axis(pad.axes[0]),-axis(pad.axes[1]),axis(pad.axes[2]),-axis(pad.axes[3])];
+    const action=standard&&button(pad,0)>.5;
+    const camera=standard&&button(pad,2)>.5;
+    const bumper=standard&&button(pad,5)>.5;
     const triggers=standard?axis(button(pad,7)-button(pad,6)):0;
     const controls={
       forward:rightY,strafe:rightX,yaw:leftX,vertical:leftY,
@@ -46,6 +69,6 @@ export function createControllerReader(getPads){
     selected=pad.index;
     heldAction=action;
     heldCamera=camera;
-    return {standard,controls};
+    return {standard,calibrated:!!calibration,id,name:pad.name??pad.id,axes:pad.axes,controls};
   };
 }
