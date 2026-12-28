@@ -98,3 +98,8 @@ h1 { margin: 0; }
 #pcDesktop{width:min(460px,calc(100vw - 24px));max-height:85vh}
 #pcBundle label{display:grid;grid-template-columns:1fr 1.35fr;align-items:center;gap:10px;margin:10px 0}
 #pcDesktop button[aria-pressed=true],#pcHud button[aria-pressed=true]{background:#266184}
+
+#fpvInfo { position: fixed; inset: 0; pointer-events: none; color: #f7fbff; z-index: 1; }
+.fpv-reticle { position: absolute; left: 50%; top: 50%; width: 17px; height: 17px; transform: translate(-50%, -50%); border: 1px solid currentColor; border-radius: 50%; box-shadow: 0 0 3px #10202d; }
+.fpv-instruments { position: absolute; display: flex; gap: clamp(8px, 2vw, 20px); bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); white-space: nowrap; background: #101f30c7; border-radius: 6px; padding: 8px 12px; font: 600 .79rem ui-monospace, monospace; }
+@media (max-width: 1100px), (pointer: coarse) { .fpv-instruments { bottom: max(124px, calc(env(safe-area-inset-bottom) + 118px)); } }

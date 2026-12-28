@@ -125,3 +125,13 @@ test('both pilots can recover a collision result after a lost response',async()=
  assert.equal((await api.send({...first,...flight,x:-8,sequence:2})).collision,true);
  assert.equal((await api.send({...observer,...flight,x:20,sequence:3,run:2})).collision,false);
 });
+test('RC planes retain inverted attitude above the drone ceiling without triggering drone collisions',async()=>{
+ const api=server();
+ await api.send({...first,vehicle:16,y:65,roll:Math.PI,canCollide:true});
+ const result=await api.send(observer);
+ assert.equal(result.peers[0].vehicle,16);
+ assert.equal(result.peers[0].y,65);
+ assert.equal(result.peers[0].roll,Math.PI);
+ await api.send({...first,vehicle:16,y:5,sequence:2,canCollide:true});
+ assert.equal((await api.send({...observer,y:5,sequence:2,canCollide:true})).collision,false);
+});

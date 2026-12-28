@@ -171,11 +171,12 @@ export function setupSound(button){
       const now=context.currentTime;
       const drone=vehicle?.kind==='drone';
       const electric=vehicle?.thrusters;
+      const fixedWing=vehicle?.kind==='plane';
       const load=Math.min(1,speed/(vehicle?.speed||1));
-      const pitch=electric?85+load*260+thrust*30:36+load*78+throttle*17;
+      const pitch=fixedWing?62+throttle*235:electric?85+load*260+thrust*30:36+load*78+throttle*17;
       motor.frequency.setTargetAtTime(pitch,now,.08);
       harmonics.frequency.setTargetAtTime(pitch*(drone?4:electric?3:2),now,.08);
-      const drive=electric?.008+load*.028+thrust*.012:.033+load*.047+throttle*.015;
+      const drive=fixedWing?throttle*(.03+load*.025):electric?.008+load*.028+thrust*.012:.033+load*.047+throttle*.015;
       motorGain.gain.setTargetAtTime(running&&!drone?drive*(firstPerson?1.25:1):0,now,.08);
       const powered=drone&&running;
       const spinTime=powered?.15:.21;

@@ -3,7 +3,8 @@ const {recordChat,messagesFrom}=require('../lib/simulator-chat.cjs');
 const {getCache}=require('@vercel/functions');
 const cache=getCache({namespace:'mywebsite-simulator-presence-v1'});
 const slotCount=16;
-const cars=new Set([0,4]);
+const nonDrones=new Set([0,4,15,16]);
+const fixedWing=new Set([15,16]);
 const lifetime=18;
 const heartbeatInterval=8000;
 const cityLimit=460;
@@ -25,8 +26,8 @@ const speedComponent=value=>Number.isFinite(value)?Math.max(-100,Math.min(100,va
 function validPosition(value){
  if(!value||typeof value.id!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value.id))return false;
  const {x,y,z,yaw,vehicle}=value;
- return Number.isInteger(vehicle)&&vehicle>=-1&&vehicle<14&&[x,y,z,yaw].every(Number.isFinite)
-  &&Math.abs(x)<=cityLimit&&Math.abs(z)<=cityLimit&&y>=0&&y<=48&&Math.abs(yaw)<=Math.PI;
+ return Number.isInteger(vehicle)&&(vehicle>=-1&&vehicle<14||fixedWing.has(vehicle))&&[x,y,z,yaw].every(Number.isFinite)
+  &&Math.abs(x)<=cityLimit&&Math.abs(z)<=cityLimit&&y>=0&&y<=(fixedWing.has(vehicle)?120:48)&&Math.abs(yaw)<=Math.PI;
 }
 
 module.exports=async function handler(req,res){
@@ -48,7 +49,7 @@ module.exports=async function handler(req,res){
  const pitch=Number.isFinite(input.pitch)?Math.atan2(Math.sin(input.pitch),Math.cos(input.pitch)):0;
  const roll=Number.isFinite(input.roll)?Math.atan2(Math.sin(input.roll),Math.cos(input.roll)):0;
  const sequence=Number.isSafeInteger(input.sequence)&&input.sequence>=0?input.sequence:0;
- const player={id,x,y,z,yaw,pitch,roll,vehicle,run,sequence,grounded,custom:cars.has(vehicle)?null:customDrone(input.custom),vx:speedComponent(input.vx),vy:speedComponent(input.vy),vz:speedComponent(input.vz),canCollide:input.canCollide===true,seen:Date.now()};
+ const player={id,x,y,z,yaw,pitch,roll,vehicle,run,sequence,grounded,custom:nonDrones.has(vehicle)?null:customDrone(input.custom),vx:speedComponent(input.vx),vy:speedComponent(input.vy),vz:speedComponent(input.vz),canCollide:input.canCollide===true,seen:Date.now()};
  try{
   // Retain departure sequence numbers while leaving their slots available to others.
   const records=(await Promise.all(slots.map(key=>cache.get(key))))
@@ -74,10 +75,10 @@ module.exports=async function handler(req,res){
   const peers=active.filter(value=>value&&value.id!==id&&value.vehicle>=0)
    .map(({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence,run})=>({id,x,y,z,yaw,pitch,roll,vehicle,custom,vx,vy,vz,grounded,seen,sequence,run}));
   let collision=false;
-  if(!outdated&&vehicle>=0&&!cars.has(vehicle)&&input.canCollide===true){
+  if(!outdated&&vehicle>=0&&!nonDrones.has(vehicle)&&input.canCollide===true){
    collision=Boolean(await cache.get(collisionKey(player)));
    if(!collision){
-    const other=active.find(peer=>peer&&peer.id!==id&&peer.canCollide&&!cars.has(peer.vehicle)
+    const other=active.find(peer=>peer&&peer.id!==id&&peer.canCollide&&!nonDrones.has(peer.vehicle)
      &&player.seen-peer.seen<collisionFreshness(peer)&&(!isGrounded(player)||!isGrounded(peer))
      &&dronesOverlap(player,peer));
     if(other){

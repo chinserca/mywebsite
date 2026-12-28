@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Simulator</title>
-<link rel="stylesheet" href="style.css?v=panel-scroll">
+<link rel="stylesheet" href="style.css?v=rc-flight">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -22,7 +22,8 @@
 </main>
 <main id="picker" hidden>
  <h1>Simulator</h1>
- <p>Pick a vehicle to explore the city or follow the checkpoints.</p>
+ <p id="pickerGuide">Pick a vehicle to explore the city or follow the checkpoints.</p>
+ <p data-controller></p>
  <div id="vehicles"></div>
  <p id="error" role="status"></p>
 </main>
@@ -31,7 +32,9 @@
  <p id="telemetry"></p><p id="wind"></p><p id="online">Connecting…</p>
  <label for="health">Health <progress id="health"></progress> <span id="healthValue"></span></label>
  <p id="batteryMeter" hidden><label for="battery">Battery <progress id="battery" max="100" value="100"></progress> <span id="batteryValue">100%</span></label></p>
+ <p id="flightPower" hidden></p>
  <p id="controls"></p>
+ <p data-controller></p>
  <div class="buttons"><button id="camera">View · Chase</button><button id="reset">Reset vehicle</button><button id="course" aria-pressed="false">Start course</button><button id="hover" hidden aria-pressed="false">Hover · Space</button><button id="sound" aria-pressed="false">Sound: Off</button><button id="toggleChat" aria-controls="chatPanel" aria-expanded="false">Chat</button></div>
  <p id="raceStatus" role="status"></p>
  <p id="followStatus" role="status"></p>
@@ -56,10 +59,14 @@
    </div>
  </section>
 </section>
+<div id="fpvInfo" hidden aria-label="Flight instruments">
+ <span class="fpv-reticle" aria-hidden="true"></span>
+ <div class="fpv-instruments"><span id="fpvSpeed"></span><span id="fpvAltitude"></span><span id="fpvDistance"></span><span id="fpvPower"></span></div>
+</div>
 <div id="touch" hidden aria-label="Touch controls">
  <div class="steering"><button data-key="w" aria-label="Forward">↑</button><button data-key="a" aria-label="Left">←</button><button data-key="s" aria-label="Reverse">↓</button><button data-key="d" aria-label="Right">→</button></div>
  <div class="turning" aria-label="Drone turning"><button data-key="arrowleft" aria-label="Turn left">↶</button><button data-key="arrowright" aria-label="Turn right">↷</button></div>
- <div class="altitude"><button id="climb" data-key="arrowup" aria-label="Climb">+</button><button id="descend" data-key="arrowdown" aria-label="Descend">−</button></div>
+ <div class="altitude"><button id="touchFlaps" data-key="f" aria-label="Lower flaps" hidden>Flaps</button><button id="climb" data-key="arrowup" aria-label="Climb">+</button><button id="descend" data-key="arrowdown" aria-label="Descend">−</button></div>
 </div>
 <aside id="chatPanel" hidden aria-label="Multiplayer chat">
  <div class="chat-heading"><h2>Chat</h2><button id="closeChat" type="button" aria-label="Close chat">×</button></div>
@@ -134,6 +141,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=ready" defer></script>
-<script type="module" src="simulator.js?v=camera-clearance"></script>
+<script type="module" src="simulator.js?v=controller"></script>
 </body>
 </html>

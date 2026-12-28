@@ -9,9 +9,13 @@ import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=drag-source';
-import {setupSound} from './sound.js?v=startup-beeps';
+import {setupSound} from './sound.js?v=controller';
 import {buildDrone} from './drone-model.js?v=city-refresh';
-import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js?v=respawn';
+import {animatePlane,buildPlane,flyPlane,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js';
+import {createFlightSky,lawnTexture} from './flight-scenery.js?v=backyard';
+import {createControllerReader,noController} from './gamepad.js';
+import {backyard,createBackyard,inBackyard,inBackyardScenery} from './backyard.js?v=woods';
+import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js?v=rc-flight';
 
 if(new URLSearchParams(location.search).get('mode')==='pc'){
   startPcBuild();
@@ -46,8 +50,9 @@ const missionDrones=[
   {id:13,name:'Kestrel',kind:'drone',modelName:'Kestrel',paint:0x933b47,health:160,batterySeconds:300,fpv:true,speed:33,climb:16,response:6,description:'Fast FPV interceptor'},
   {id:14,name:'Beacon',kind:'drone',modelName:'Beacon',paint:0xe6a849,health:225,batterySeconds:720,windStabilizer:true,speed:18,climb:9,response:4,description:'Long endurance · wind stabilization'}
 ];
-if(missionMode)for(const config of missionDrones)vehicleSlots[config.id]=config;
+for(const config of missionMode?missionDrones:rcPlanes)vehicleSlots[config.id]=config;
 const vehicles=missionMode?missionDrones:vehicleSlots.filter(Boolean);
+if(!missionMode)el('pickerGuide').textContent='Drones start in the backyard. Start a course to fly the city checkpoints.';
 const pilotId=crypto.randomUUID();
 const chat=setupChat(pilotId,()=>keys.clear(),runFlightCommand);
 let mission,spawnPad,mapNumber,myTeam=null;
@@ -60,8 +65,9 @@ let botCount=0,missionOnline=false,avoidanceOn=true,teamMenuSignature='';
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9d7f1);
-scene.fog = new THREE.FogExp2(0xb9c9d2,.0025);
-const camera = new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,450);
+scene.fog = new THREE.FogExp2(0xb8c8cf,.0019);
+const updateSky=createFlightSky(scene);
+const camera = new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.08,650);
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({antialias:true});
@@ -76,7 +82,8 @@ renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure=1.15;
 el('world').append(renderer.domElement);
-scene.add(new THREE.HemisphereLight(0xd8e6f4,0x93908b,2.1));
+const ambient=new THREE.HemisphereLight(0xd8e6f4,0x93908b,2.1);
+scene.add(ambient);
 const sun = new THREE.DirectionalLight(0xffebd2,2.7);
 sun.position.set(38,65,28);
 sun.castShadow=true;
@@ -85,6 +92,8 @@ Object.assign(sun.shadow.camera,{left:-52,right:52,top:52,bottom:-52,far:180});
 sun.shadow.normalBias=.045;
 scene.add(sun.target);
 const sunOffset=sun.position.clone();
+const eveningSunOffset=new THREE.Vector3(36,39,-51);
+let yardLighting=0;
 scene.add(sun);
 const material = color => new THREE.MeshStandardMaterial({color,roughness:.72});
 function mesh(geometry,color,x,y,z,parent=scene) {
@@ -205,6 +214,9 @@ function facadeTexture(style){
 const facades=[0,1,2,3].map(facadeTexture);
 const roofMaterial=material(0x656c72);
 const parks=[{x:27,z:29.5},{x:-81,z:92.5},{x:81,z:-96.5}];
+const lawn=material(0xffffff);
+lawn.map=lawnTexture();
+lawn.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
 const shoppingBlocks=[{x:27,z:-33.5},{x:-81,z:-33.5}];
 function storefront(x,z,name,color){
   const width=11, depth=10, height=5;
@@ -239,6 +251,7 @@ for(let column=0;column<avenueXs.length-1;column++){
   for(let row=0;row<streetZs.length-1;row++){
     const x=(avenueXs[column]+avenueXs[column+1])/2;
     const z=(streetZs[row]+streetZs[row+1])/2;
+    if(!missionMode&&(inBackyardScenery(x,z)||Math.abs(x-runway.x)<29&&Math.abs(z-runway.z)<105))continue;
     const block=new THREE.Mesh(new THREE.BoxGeometry(42,.12,51),concrete);
     block.position.set(x,.02,z);
     block.receiveShadow=true;
@@ -330,11 +343,35 @@ for(let column=0;column<avenueXs.length-1;column++){
 }
 box(15,.05,15,0x334f65,-26,.105,10);
 mesh(new THREE.RingGeometry(4.8,5.05,48),0xa9ebf7,-26,.14,10).rotation.x=-Math.PI/2;
-box(28,.04,22,0x769477,-27,.105,38);
+function lawnAt(width,depth,x,y,z){
+  const patch=new THREE.Mesh(new THREE.PlaneGeometry(width,depth),lawn);
+  patch.rotation.x=-Math.PI/2;
+  patch.position.set(x,y,z);
+  patch.receiveShadow=true;
+  scene.add(patch);
+}
+lawnAt(39,31,-27,.098,39);
+if(!missionMode){
+  lawnAt(47,174,runway.x,.075,runway.z);
+  const strip=new THREE.Mesh(new THREE.BoxGeometry(12,.045,runway.length),asphalt);
+  strip.position.set(runway.x,.075,runway.z);
+  strip.receiveShadow=true;
+  scene.add(strip);
+  for(const side of [-1,1]){
+    box(.12,.012,runway.length-.8,0xf5efdb,runway.x+side*5.5,.105,runway.z);
+    for(const offset of [-3.6,-2.5,-1.4,1.4,2.5,3.6]){
+      box(.3,.012,3.6,0xf5efdb,runway.x+offset,.105,runway.z+side*(runway.length/2-4));
+    }
+  }
+  for(let offset=-52;offset<=52;offset+=8)box(.17,.012,3.7,0xf5efdb,runway.x,.105,runway.z+offset);
+}
+
 box(3,.025,22,0xbcb8a4,-27,.14,38);
 const trees=[[-42,18],[-12,18],[-42,40],[-12,40],[-35,46],[-18,46],[-42,-14],[39,-14]];
+if(!missionMode)createBackyard(scene,obstacles,roofs);
+
 for(const {x,z} of missionMode?[]:parks){
-  box(39,.07,48,0x628358,x,.1,z);
+  lawnAt(39,48,x,.141,z);
   box(2.5,.02,47,0xc9bba2,x,.15,z);
   box(38,.02,2.5,0xc9bba2,x,.15,z);
   const basin=mesh(new THREE.CylinderGeometry(2.6,2.7,.45,32),0x879393,x,.32,z);
@@ -402,6 +439,7 @@ for(const [x,z] of junctions){
 }
 const updateTraffic=createCityTraffic(scene,box);
 const routes = {
+  plane:[[405,6,-274],[405,15,-338],[365,28,-365],[310,32,-330],[260,34,-283]],
   drone:[[-26,8,-13],[-48,17,-35],[-15,24,-63],[21,13,-40],[-26,3,10]],
   car:[[0,.85,-29],[0,.85,-64],[54,.85,-64],[54,.85,-2],[0,.85,-2]]
 };
@@ -413,6 +451,11 @@ marker.material.emissive.setHex(0x1cb991);
 gates.visible=false;
 let vehicle, model, yaw=0, speed=0, firstPerson=false, nextGate=0, raceStart=null, best={};
 let rotors=[],wheels=[],liftFlames=[],boostFlames=[];
+let planeFlight;
+const displayOrigin=new THREE.Vector3();
+const fpvMount=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.065);
+const fpvGimbal=new THREE.Quaternion();
+const fpvInfo=el('fpvInfo');
 let health=0, lastImpact=-Infinity, spinRemaining=0;
 let landed=false;
 let hovering=false;
@@ -644,6 +687,8 @@ function createModel(config,remote=false){
         flame.visible=false;
       }
     }
+  }else if(config.kind==='plane'){
+    group.userData.plane=buildPlane(config,{group,mesh,box});
   }else{
     buildDrone(config,{group,mesh,box,rotors,remote});
   }
@@ -659,15 +704,29 @@ function placeCamera(dt){
     return;
   }
   const drone=vehicle.kind==='drone';
-  if(firstPerson&&vehicle.fpv){
-    cameraOffset.set(0,.18,-.9).applyQuaternion(model.quaternion).add(position);
-    const clearance=cameraClearance(indoors?lobby.obstacles:flightObstacles,position,cameraOffset);
+  const plane=vehicle.kind==='plane';
+  const fov=firstPerson?(vehicle.fpv?74:drone?61:65):62;
+  if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix();}
+  if(firstPerson&&(vehicle.fpv||plane)){
+    cameraOffset.set(0,plane?.28:.13,plane?-.54:-.37).applyQuaternion(model.quaternion).add(position);
+    const clearance=cameraClearance(indoors?lobby.obstacles:drone?flightObstacles:obstacles,position,cameraOffset);
     camera.position.copy(position).lerp(cameraOffset,clearance);
     camera.quaternion.copy(model.quaternion);
+    if(drone)camera.quaternion.multiply(fpvMount);
     return;
   }
-  const heading=drone&&firstPerson?stabilizedHeading:yaw;
-  cameraOffset.set(0,firstPerson?(drone?.18:1.15):indoors?1.7:drone?4.4:3.6,firstPerson?-.9:indoors?4:drone?9:10).applyAxisAngle(up,heading).add(position);
+  if(firstPerson&&drone){
+    fpvGimbal.setFromAxisAngle(up,stabilizedHeading);
+    fpvGimbal.multiply(fpvMount);
+    cameraOffset.set(0,.13,-.37).applyAxisAngle(up,stabilizedHeading).add(position);
+    const clearance=cameraClearance(indoors?lobby.obstacles:flightObstacles,position,cameraOffset);
+    camera.position.copy(position).lerp(cameraOffset,clearance);
+    if(dt)camera.quaternion.slerp(fpvGimbal,1-Math.exp(-dt*15));
+    else camera.quaternion.copy(fpvGimbal);
+    return;
+  }
+  const heading=yaw;
+  cameraOffset.set(0,firstPerson?1.15:indoors?1.7:plane?3.1:drone?4.4:3.6,firstPerson?-.9:indoors?4:plane?6.8:drone?9:10).applyAxisAngle(up,heading).add(position);
   if(indoors){
     cameraOffset.clamp(new THREE.Vector3(-20.5,.6,-17.5),new THREE.Vector3(20.5,7.65,17.5));
   }
@@ -684,7 +743,7 @@ function clearCourse(){
   el('course').textContent='Start course';
   el('course').setAttribute('aria-pressed','false');
 }
-function resetVehicle(){
+function resetVehicle({course=false}={}){
   leaveLobby();
   stopFollowing();
   hovering=false;
@@ -698,7 +757,8 @@ function resetVehicle(){
   lastImpact=-Infinity;
   lastFlightReadout=-Infinity;
   spinRemaining=0;
-  landed=vehicle.kind==='drone';
+  landed=vehicle.kind!=='car';
+  planeFlight=vehicle.kind==='plane'?newPlaneFlight():null;
   battery=100;
   emergencyLanding=false;
   collisionFall=false;
@@ -715,11 +775,16 @@ function resetVehicle(){
     spawnPad=missionPads[Math.floor(Math.random()*missionPads.length)];
     position.set(spawnPad[0],landingHeight,spawnPad[1]);
     el('missionStatus').textContent='Spawned on landing pad '+(missionPads.indexOf(spawnPad)+1)+'.';
-  }else position.set(vehicle.kind==='drone'?-26:0,landed?landingHeight:0,vehicle.kind==='drone'?10:6);
+  }else if(planeFlight)position.set(runway.x,rcClearance,runway.spawnZ);
+  else if(landed&&!course){
+    position.set(backyard.spawnX,landingHeight,backyard.spawnZ);
+    stabilizedHeading=yaw=-.15;
+  }else position.set(landed?-26:0,landed?landingHeight:0,landed?10:6);
+  displayOrigin.copy(position);
   model.position.copy(position);
-  model.rotation.set(0,0,0);
+  model.rotation.set(0,yaw,0);
   clearCourse();
-  el('raceStatus').textContent='';
+  el('raceStatus').textContent=planeFlight?'Runway ready. Hold W to build speed, then pull back with ↓.':'';
   placeCamera(0);
 }
 function choose(config){
@@ -733,23 +798,35 @@ function choose(config){
   pickFollow.hidden=config.kind!=='drone';
   model=createModel(config);
   firstPerson=false;
+  fpvInfo.hidden=true;
   el('camera').textContent='View · Chase';
   el('picker').hidden=true;
   el('garage').hidden=el('hud').hidden=el('touch').hidden=false;
   el('touch').querySelector('.altitude').hidden=false;
   el('touch').querySelector('.turning').hidden=config.kind!=='drone';
+  const plane=config.kind==='plane';
+  const steering=el('touch').querySelector('.steering');
+  const steeringLabels=plane?['Nose down','Bank left','Nose up','Bank right']:['Forward','Left','Reverse','Right'];
+  const steeringKeys=plane?['arrowup','arrowleft','arrowdown','arrowright']:['w','a','s','d'];
+  [...steering.children].forEach((button,index)=>{
+    button.dataset.key=steeringKeys[index];
+    button.setAttribute('aria-label',steeringLabels[index]);
+  });
+  el('touchFlaps').hidden=!plane;
   const boostButton=el('descend');
   const climbButton=el('climb');
-  climbButton.dataset.key=config.kind==='car'?' ':'arrowup';
-  climbButton.textContent=config.thrusters?'Lift':config.kind==='car'?'Brake':'+';
-  climbButton.setAttribute('aria-label',config.thrusters?'Lift thrusters':config.kind==='car'?'Brake':'Climb');
+  climbButton.dataset.key=plane?'w':config.kind==='car'?' ':'arrowup';
+  climbButton.textContent=plane?'Throttle +':config.thrusters?'Lift':config.kind==='car'?'Brake':'+';
+  climbButton.setAttribute('aria-label',plane?'Increase throttle':config.thrusters?'Lift thrusters':config.kind==='car'?'Brake':'Climb');
   boostButton.hidden=config.kind==='car'&&!config.thrusters;
-  boostButton.dataset.key=config.thrusters?'shift':'arrowdown';
-  boostButton.textContent=config.thrusters?'Boost':'−';
-  boostButton.setAttribute('aria-label',config.thrusters?'Forward boost':'Descend');
+  boostButton.dataset.key=plane?'s':config.thrusters?'shift':'arrowdown';
+  boostButton.textContent=plane?'Throttle −':config.thrusters?'Boost':'−';
+  boostButton.setAttribute('aria-label',plane?'Decrease throttle':config.thrusters?'Forward boost':'Descend');
   el('vehicleName').textContent=config.name;
+  el('flightPower').hidden=!plane;
   el('controls').textContent=config.kind==='drone'
     ? 'WASD move · ↑ take off or climb · ↓ descend or land · ←/→ turn · Space hover · C change view'
+    : plane?'W/S throttle · ↑ nose down · ↓ nose up · ←/→ bank · A/D rudder · F flaps · C cockpit'
     : config.thrusters
       ? 'W/S accelerate or reverse · A/D steer · Space lift thrusters · Shift forward boost · C change view'
       : 'W/S accelerate or reverse · A/D steer · Space brake · C change view';
@@ -789,16 +866,18 @@ el('garage').onclick=()=>{
   mission?.hideMarkers();
   chat.hide();
   vehicle=null;
+  fpvInfo.hidden=true;
   el('picker').hidden=false;
   el('garage').hidden=el('hud').hidden=el('touch').hidden=true;
 };
 function toggleCamera(){
   firstPerson=!firstPerson;
-  el('camera').textContent=firstPerson?(vehicle.fpv?'View · FPV':vehicle.kind==='drone'?'View · Stabilized':'View · First person'):'View · Chase';
+  fpvInfo.hidden=!firstPerson||vehicle.kind==='car';
+  el('camera').textContent=firstPerson?(vehicle.kind==='plane'?'View · Cockpit':vehicle.fpv?'View · FPV':vehicle.kind==='drone'?'View · Stabilized':'View · First person'):'View · Chase';
   placeCamera(0);
 }
 el('camera').onclick=toggleCamera;
-el('reset').onclick=resetVehicle;
+el('reset').onclick=()=>resetVehicle();
 function updateHealth(){
   el('health').value=health;
   el('healthValue').textContent=health+' / '+vehicle.health;
@@ -833,7 +912,7 @@ el('course').onclick=()=>{
     el('raceStatus').textContent='Course ended.';
     return;
   }
-  resetVehicle();
+  resetVehicle({course:true});
   nextGate=0;
   raceStart=performance.now();
   gates.visible=true;
@@ -841,7 +920,7 @@ el('course').onclick=()=>{
   el('course').setAttribute('aria-pressed','true');
   showGate();
 };
-const movement=['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown',' ','shift'];
+const movement=['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown',' ','shift','f'];
 el('hud').addEventListener('click',event=>{
   // Return Space to vehicle controls after a mouse or touch activation.
   if(event.detail>0&&event.target instanceof HTMLButtonElement)event.target.blur();
@@ -856,7 +935,7 @@ addEventListener('keydown',event=>{
     return;
   }
   if(key==='c'&&!event.repeat){toggleCamera();return;}
-  if(movement.includes(key)){
+  if(movement.includes(key)&&(key!=='f'||vehicle.kind==='plane')){
     event.preventDefault();
     if(!health)return;
     if(event.target instanceof HTMLButtonElement)event.target.blur();
@@ -880,9 +959,44 @@ for(const button of document.querySelectorAll('[data-key]')){
   for(const event of ['pointerup','pointercancel','lostpointercapture'])button.addEventListener(event,()=>keys.delete(button.dataset.key));
 }
 const direction=(positive,negative)=>Number(keys.has(positive))-Number(keys.has(negative));
+const readController=createControllerReader(()=>navigator.getGamepads?.());
+const controllerLabels=document.querySelectorAll('[data-controller]');
+let controllerStatus;
+const controllerHelp={
+  drone:'Left stick climb and turn · right stick move · A / Cross hover · X / Square camera',
+  plane:'Left stick throttle and rudder · right stick pitch and roll · RB / R1 flaps · X / Square camera',
+  car:'Left stick steer · triggers drive or reverse · A / Cross brake · X / Square camera'
+};
+const mixed=(analog,positive,negative)=>THREE.MathUtils.clamp(analog+direction(positive,negative),-1,1);
+function controllerInput(){
+  const device=readController();
+  const kind=vehicle?.kind;
+  const help=vehicle?.thrusters
+    ? 'Left stick steer · triggers drive or reverse · A / Cross lift · RB / R1 boost · X / Square camera'
+    : controllerHelp[kind];
+  const status=device
+    ? (device.standard?'Controller connected':'Controller connected · Generic layout')+(help?' · '+help:'')
+    : typeof navigator.getGamepads==='function'?'Connect a controller and press a button':'Controller unavailable in this browser';
+  if(status!==controllerStatus){
+    controllerStatus=status;
+    for(const label of controllerLabels)label.textContent=status;
+  }
+  if(!device||!vehicle||document.hidden||!document.hasFocus()||
+    el('chatPanel').contains(document.activeElement)||el('missionTeams').open)return noController;
+  return device.controls;
+}
 const wish=new THREE.Vector3();
 const proposed=new THREE.Vector3();
 const wind=new THREE.Vector3();
+const planeAngles=new THREE.Euler(0,0,0,'YXZ');
+const firstPeerAttitude=new THREE.Quaternion();
+const nextPeerAttitude=new THREE.Quaternion();
+function peerPlaneAttitude(first,next,mix){
+  firstPeerAttitude.setFromEuler(planeAngles.set(first.pitch,first.yaw,first.roll));
+  nextPeerAttitude.setFromEuler(planeAngles.set(next.pitch,next.yaw,next.roll));
+  return firstPeerAttitude.slerp(nextPeerAttitude,mix);
+}
+const planeInput={throttle:0,pitch:0,roll:0,rudder:0,flaps:false};
 let lastWindReadout=-Infinity,lastFlightReadout=-Infinity;
 const telemetry=el('telemetry'),batteryMeter=el('battery'),batteryValue=el('batteryValue');
 const lowerBound=new THREE.Vector3(-cityLimit,0,-cityLimit);
@@ -910,11 +1024,25 @@ function tick(now){
     el('wind').textContent='Wind · '+wind.length().toFixed(1)+' m/s toward '+compass[(directionIndex+8)%8];
     lastWindReadout=now;
   }
+  const gamepad=controllerInput();
   if(vehicle){
+    if(gamepad.cameraPressed)toggleCamera();
     const drone=vehicle.kind==='drone';
-    const clearance=drone?landingHeight:0;
-    const lift=health>0&&vehicle.thrusters&&keys.has(' ');
-    const boost=health>0&&vehicle.thrusters&&keys.has('shift');
+    const plane=vehicle.kind==='plane';
+    const clearance=plane?rcClearance:drone?landingHeight:0;
+    const lift=health>0&&vehicle.thrusters&&(keys.has(' ')||gamepad.action);
+    const boost=health>0&&vehicle.thrusters&&(keys.has('shift')||gamepad.boost);
+    const throttle=plane?mixed(gamepad.throttle,'w','s'):mixed(gamepad.drive,'w','s');
+    const droneForward=mixed(gamepad.forward,'w','s');
+    const strafe=mixed(gamepad.strafe,'d','a');
+    const turn=mixed(gamepad.yaw,'arrowright','arrowleft');
+    const climbInput=mixed(gamepad.vertical,'arrowup','arrowdown');
+    if(drone&&health>0){
+      if(gamepad.forward||gamepad.strafe||gamepad.yaw||gamepad.vertical){
+        if(followTarget)stopFollowing();
+        if(hovering)releaseHover();
+      }else if(gamepad.actionPressed)toggleHover();
+    }
     for(const flame of liftFlames)flame.visible=!!lift;
     for(const flame of boostFlames)flame.visible=!!boost;
     const easing=1-Math.exp(-dt*vehicle.response);
@@ -932,15 +1060,15 @@ function tick(now){
         yaw-=turn;
         spinRemaining-=turn;
       }else{
-        if(!hovering)yaw-=direction('arrowright','arrowleft')*dt*1.7;
+        if(!hovering)yaw-=turn*dt*1.7;
         stabilizedHeading=yaw;
       }
       if(landed){
         battery=Math.min(100,battery+dt*(vehicle.quickCharge?10:5));
         if(battery>=10)emergencyLanding=false;
-        if(!emergencyLanding&&!hovering&&(keys.has('arrowup')||followTarget))landed=false;
+        if(!emergencyLanding&&!hovering&&(climbInput>0||followTarget))landed=false;
       }else{
-        const working=['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright'].some(key=>keys.has(key));
+        const working=Boolean(droneForward||strafe||turn||climbInput);
         const load=working?1:.6;
         battery=Math.max(0,battery-dt*100*load/vehicle.batterySeconds);
         if(battery===0){
@@ -950,16 +1078,19 @@ function tick(now){
           el('hover').setAttribute('aria-pressed','false');
         }
       }
-      wish.set(direction('d','a'),0,-direction('w','s'));
+      wish.set(strafe,0,-droneForward);
       if(wish.lengthSq()>1)wish.normalize();
       wish.multiplyScalar(indoors?Math.min(9,vehicle.speed):vehicle.speed).applyAxisAngle(up,yaw);
-      const climbInput=direction('arrowup','arrowdown');
       wish.y=climbInput*vehicle.climb*(climbInput<0?1.35:1);
-      if(!landed)wish.addScaledVector(wind,(.35+position.y*.012)*(vehicle.windStabilizer?.55:1));
+      if(!landed){
+        // GPS camera drones reject most of the gust. FPV craft keep more drift.
+        const gust=(.35+position.y*.012)*(vehicle.windStabilizer?.4:vehicle.fpv?.84:.37);
+        wish.addScaledVector(wind,gust);
+      }
       if(landed||hovering)wish.set(0,0,0);
-      else if(keys.has('arrowdown')&&!keys.has('arrowup')&&position.y<1.8){
+      else if(climbInput<0&&position.y<1.8){
         wish.x=wish.z=0;
-        wish.y=-2;
+        wish.y=climbInput*2;
       }
       if(emergencyLanding&&!landed)wish.set(0,-2,0);
       if(followTarget&&dt>0){
@@ -997,18 +1128,26 @@ function tick(now){
       }
       velocity.lerp(wish,easing);
       if(hovering&&!emergencyLanding)velocity.set(0,0,0);
-      model.rotation.x=spinRemaining>0?spinRemaining:THREE.MathUtils.lerp(model.rotation.x,landed||hovering?0:direction('w','s')*-.22,easing);
-      model.rotation.z=THREE.MathUtils.lerp(model.rotation.z,landed||hovering?0:(direction('d','a')+direction('arrowright','arrowleft')*.55)*-.27,easing);
+      model.rotation.x=spinRemaining>0?spinRemaining:THREE.MathUtils.lerp(model.rotation.x,landed||hovering?0:droneForward*-.22,easing);
+      model.rotation.z=THREE.MathUtils.lerp(model.rotation.z,landed||hovering?0:(strafe+turn*.55)*-.27,easing);
       rotors.forEach(rotor=>rotor.rotation.y+=dt*(landed?0:42));
+    }else if(plane){
+      planeInput.throttle=throttle;
+      planeInput.pitch=mixed(gamepad.pitch,'arrowdown','arrowup');
+      planeInput.roll=mixed(gamepad.roll,'arrowright','arrowleft');
+      planeInput.rudder=mixed(gamepad.rudder,'d','a');
+      planeInput.flaps=gamepad.flaps||keys.has('f');
+      flyPlane(planeFlight,vehicle,planeInput,velocity,wind,dt,!!health);
+      landed=planeFlight.grounded;
+      if(!landed&&el('raceStatus').textContent.startsWith('Runway ready.'))el('raceStatus').textContent='';
     }else{
-      const throttle=direction('w','s');
-      const brake=!vehicle.thrusters&&keys.has(' ');
+      const brake=!vehicle.thrusters&&(keys.has(' ')||gamepad.action);
       const target=boost?vehicle.speed*1.7:brake?0:throttle*(throttle<0?vehicle.speed*.36:vehicle.speed);
       const braking=brake||!boost&&throttle*speed<0;
       const acceleration=boost?24:braking?24:throttle?8.5:3.1;
       speed+=THREE.MathUtils.clamp(target-speed,-acceleration*dt,acceleration*dt);
       const steer=position.y>.1?1:THREE.MathUtils.clamp(speed/7,-1,1);
-      yaw-=direction('d','a')*dt*1.65*steer;
+      yaw-=mixed(gamepad.steer,'d','a')*dt*1.65*steer;
       const vertical=vehicle.thrusters
         ? THREE.MathUtils.clamp(velocity.y+(lift?18:-fallAcceleration)*dt,-fallSpeedLimit,19)
         : 0;
@@ -1016,7 +1155,7 @@ function tick(now){
       wheels.forEach(wheel=>wheel.rotation.x-=speed*dt/.43);
     }
     lowerBound.set(indoors?-21:-cityLimit,clearance,indoors?-18:-cityLimit);
-    upperBound.set(indoors?21:cityLimit,indoors?7.5:drone||vehicle.thrusters?48:0,indoors?18:cityLimit);
+    upperBound.set(indoors?21:cityLimit,indoors?7.5:plane?rcCeiling:drone||vehicle.thrusters?48:0,indoors?18:cityLimit);
     proposed.copy(position).addScaledVector(velocity,dt).clamp(lowerBound,upperBound);
     if(proposed.x===lowerBound.x&&velocity.x<0||proposed.x===upperBound.x&&velocity.x>0)velocity.x=0;
     if(proposed.z===lowerBound.z&&velocity.z<0||proposed.z===upperBound.z&&velocity.z>0)velocity.z=0;
@@ -1042,7 +1181,11 @@ function tick(now){
       if(drone&&!vehicle.bladeGuards&&health&&spinRemaining===0&&impactSpeed>2&&now-lastImpact>=450){
         spinRemaining=Math.PI*2;
       }
-      damage((impactSpeed-2)*3,now);
+      damage((impactSpeed-2)*(plane?5:3),now);
+      if(plane){
+        planeFlight.airSpeed*=.4;
+        velocity.y=Math.min(velocity.y,-3);
+      }
       if(blockedX)velocity.x=0;
       if(blockedZ)velocity.z=0;
       speed*=.25;
@@ -1056,11 +1199,14 @@ function tick(now){
     const wreckLanded=drone&&(!health||collisionFall)&&touchingSurface;
     if(touchingSurface&&velocity.y<0){
       proposed.y=surface;
-      velocity.y=0;
-      if(drone){
+      if(plane){
+        if(!planeFlight.grounded)damage(groundPlane(planeFlight,velocity),now);
+        landed=true;
+      }else if(drone){
         landed=true;
         velocity.set(0,0,0);
       }
+      velocity.y=0;
     }else if(proposed.y===upperBound.y&&velocity.y>0)velocity.y=0;
     const exit=indoors&&crossesDoor(position,proposed,lobbyBounds,false);
     const entrance=!indoors&&missionMode&&drone&&health&&entrances.find(door=>crossesDoor(position,proposed,door,true));
@@ -1072,18 +1218,30 @@ function tick(now){
       if(collisionFall){landed=true;collisionFall=false;}
     }
     model.position.copy(position);
-    model.rotation.y=yaw;
+    if(plane){
+      model.quaternion.copy(planeFlight.attitude);
+      planeAngles.setFromQuaternion(model.quaternion);
+      yaw=planeAngles.y;
+      animatePlane(model.userData.plane,planeFlight,dt);
+    }else model.rotation.y=yaw;
     model.visible=!firstPerson;
     const groundSpeed=Math.hypot(velocity.x,velocity.z);
-    const rotorSteer=drone&&!hovering?direction('arrowright','arrowleft'):0;
-    sound.update(vehicle,groundSpeed,velocity.y,wind.length(),keys.has('w')||keys.has('s'),Number(!!lift)+Number(!!boost),health>0&&(!drone||!landed&&!collisionFall),firstPerson,rotorSteer);
+    const rotorSteer=drone&&!hovering?turn:0;
+    sound.update(vehicle,groundSpeed,velocity.y,wind.length(),plane?planeFlight.throttle:Math.abs(drone?droneForward:throttle),Number(!!lift)+Number(!!boost),health>0&&(!drone||!landed&&!collisionFall),firstPerson,rotorSteer);
     if(now-lastFlightReadout>=100){
       lastFlightReadout=now;
       const kmh=Math.round(groundSpeed*3.6);
-      const flightState=drone&&!health?(wreckLanded?' · Crashed':' · Falling')
-        :landed?' · Landed':hovering?' · Hover locked':'';
-      const readout=kmh+' km/h'+(drone||vehicle.thrusters?' · Altitude '+position.y.toFixed(1)+' m'+flightState:'');
-      if(telemetry.textContent!==readout)telemetry.textContent=readout;
+      if(plane){
+        const state=!health?(landed?'Crashed':'Falling'):landed?'On ground':planeFlight.stalled?'STALL':1-2*(model.quaternion.x**2+model.quaternion.z**2)<0?'Inverted':'Flying';
+        telemetry.textContent=Math.round(planeFlight.airSpeed*3.6)+' km/h airspeed · '+position.y.toFixed(1)+' m · '+state;
+        el('flightPower').textContent=Math.round(planeFlight.throttle*100)+'% throttle'+(planeFlight.flaps>.1?' · Flaps down':'');
+      }else telemetry.textContent=kmh+' km/h'+(drone||vehicle.thrusters?' · Altitude '+position.y.toFixed(1)+' m'+(drone&&!health?(wreckLanded?' · Crashed':' · Falling'):landed?' · Landed':hovering?' · Hover locked':''):'');
+      if(!fpvInfo.hidden){
+        el('fpvSpeed').textContent=(plane?planeFlight.airSpeed:groundSpeed).toFixed(1)+' m/s';
+        el('fpvAltitude').textContent='H '+Math.max(0,position.y-clearance).toFixed(1)+' m';
+        el('fpvDistance').textContent='D '+Math.round(Math.hypot(position.x-displayOrigin.x,position.z-displayOrigin.z))+' m';
+        el('fpvPower').textContent=plane?'THR '+Math.round(planeFlight.throttle*100)+'%':Math.ceil(battery)+'% battery';
+      }
       if(drone){
         const percent=Math.ceil(battery);
         const suffix=health&&emergencyLanding&&!landed?' · Emergency descent':health&&landed&&battery<100?' · Charging':'';
@@ -1102,14 +1260,20 @@ function tick(now){
       }
     }
   }else sound.update(null,0,0,0,0,0,false,false);
-  sun.target.position.set(position.x,0,position.z);
-  sun.position.copy(sunOffset).add(sun.target.position);
   placeCamera(dt);
   camera.updateMatrixWorld();
+  const yardView=!missionMode&&inBackyard(camera.position.x,camera.position.z);
+  yardLighting+=(Number(yardView)-yardLighting)*Math.min(1,dt*3);
+  scene.fog.density=.0019+yardLighting*.0048;
+  ambient.intensity=2.1-yardLighting*.53;
+  sun.intensity=2.7+yardLighting*.45;
+  sun.target.position.set(position.x,0,position.z);
+  sun.position.copy(sunOffset).lerp(eveningSunOffset,yardLighting).add(sun.target.position);
   if(!indoors){
     updateTraffic((performance.timeOrigin+now)/1000);
     if(vehicle)mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
   }
+  updateSky(camera,yardLighting);
   updatePeers(dt);
   renderer.render(indoors?lobby.scene:scene,camera);
   requestAnimationFrame(tick);
@@ -1222,6 +1386,7 @@ async function syncPeers(){
       peer.label.textContent=peer.model.userData.followName+(player.team?' · '+player.team.name:'');
       receiveSnapshot(peer,player,performance.now());
       peer.grounded=player.grounded??player.y<=landingHeight+.1;
+      peer.planarSpeed=Math.hypot(player.vx??0,player.vz??0);
     }
     for(const [id,peer] of peers)if(!active.has(id))removePeer(id,peer);
     el('online').textContent=(missionMode?'Mission map '+mapNumber+' · '+botCount+' AI · ':'')+active.size+' other '+(active.size===1?'player':'players')+' online';
@@ -1238,9 +1403,12 @@ function updatePeers(dt){
   for(const [id,peer] of peers){
     if(performance.now()-peer.received>18000){removePeer(id,peer);continue;}
     for(const rotor of peer.rotors)rotor.rotation.y+=peer.grounded?0:dt*42;
-    const pose=sampleMotion(peer.snapshots,performance.now());
+    const propeller=peer.model.userData.plane?.propeller;
+    const pose=sampleMotion(peer.snapshots,performance.now(),propeller?peerPlaneAttitude:undefined);
     peer.model.position.set(pose.x,pose.y,pose.z);
-    peer.model.rotation.set(pose.pitch,pose.yaw,pose.roll,'YXZ');
+    if(pose.attitude)peer.model.quaternion.copy(pose.attitude);
+    else peer.model.rotation.set(pose.pitch,pose.yaw,pose.roll,'YXZ');
+    if(propeller&&(!peer.grounded||peer.planarSpeed>1))propeller.rotation.z+=dt*54;
     labelPosition.copy(peer.model.position);
     labelPosition.y+=2.1;
     labelPosition.project(camera);

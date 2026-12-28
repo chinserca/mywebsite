@@ -31,7 +31,7 @@ function angleBetween(start,end,mix){
  return start+difference*mix;
 }
 
-export function sampleMotion(snapshots,now){
+export function sampleMotion(snapshots,now,interpolateAttitude){
  const time=now-interpolationDelay;
  while(snapshots.length>2&&snapshots[1].time<=time)snapshots.shift();
  const first=snapshots[0];
@@ -43,6 +43,7 @@ export function sampleMotion(snapshots,now){
   z:first.z+(next.z-first.z)*mix,
   yaw:angleBetween(first.yaw,next.yaw,mix),
   pitch:angleBetween(first.pitch,next.pitch,mix),
-  roll:angleBetween(first.roll,next.roll,mix)
+  roll:angleBetween(first.roll,next.roll,mix),
+  attitude:interpolateAttitude?.(first,next,mix)
  };
 }
