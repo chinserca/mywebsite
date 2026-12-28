@@ -5,6 +5,9 @@
   const gallery = document.getElementById('productGallery');
   const image = document.getElementById('galleryImage');
   const thumbnails = document.getElementById('galleryThumbnails');
+  const add = document.getElementById('productAddToInventory');
+  const message = document.getElementById('productAddMessage');
+  let selectedProductId = null, adding = false;
   const galleries = {
     'Infinity cube': [
     { src: 'images/infinity-cube-open.jpeg', alt: 'Yellow and blue Infinity cube unfolded, showing its hinges' },
@@ -55,9 +58,11 @@
     if (gallery.hidden || /INPUT|TEXTAREA|SELECT/.test(event.target.tagName)) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); showPhoto(active + (event.key === 'ArrowRight' ? 1 : -1)); }
   });
-  document.querySelectorAll('.catalog .card').forEach(card => {
+  function bindCard(card) {
+    if (card.dataset.detailsBound) return;
     const art = card.querySelector('.product-art'), heading = card.querySelector('h3');
     if (!art || !heading) return;
+    card.dataset.detailsBound = 'true';
     const name = heading.textContent;
     art.setAttribute('role', 'button'); art.setAttribute('tabindex', '0');
     art.setAttribute('aria-label', 'View ' + name + ' details'); art.setAttribute('aria-haspopup', 'dialog');
@@ -65,7 +70,9 @@
       opener = art;
       document.getElementById('productTitle').textContent = name;
       document.getElementById('productDescription').textContent = card.dataset.description || card.querySelector(':scope > p').textContent;
-      document.getElementById('productPrice').textContent = card.querySelector('.product-info > span').textContent;
+      selectedProductId = card.dataset.productId || window.HawkCatalog.find(product => product.name === name)?.id;
+      add.disabled = adding; add.textContent = 'Add to inventory';
+      message.hidden = true; message.textContent = '';
       photos = galleries[name] || [];
       gallery.hidden = photos.length === 0; dialog.classList.toggle('has-gallery', !gallery.hidden);
       if (!gallery.hidden) { buildThumbnails(); showPhoto(0); }
@@ -73,6 +80,21 @@
     }
     art.addEventListener('click', openDetails);
     art.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetails(); } });
+  }
+  window.HawkProductDetails = { bindCard };
+  document.querySelectorAll('.catalog .card').forEach(bindCard);
+  add.addEventListener('click', async () => {
+    if (adding) return;
+    const productId = selectedProductId;
+    adding = true; add.disabled = true; message.hidden = true;
+    try {
+      await window.HawkCatalogReady;
+      if (!window.HawkAuth.user) dialog.close();
+      await window.Hawk.addToInventory(productId);
+      add.textContent = 'Added ✓';
+    } catch (error) {
+      message.textContent = error.message; message.hidden = false;
+    } finally { adding = false; add.disabled = false; }
   });
   dialog.querySelectorAll('.dialog-close, .dialog-done').forEach(button => button.addEventListener('click', () => dialog.close()));
   dialog.addEventListener('close', () => opener?.focus());

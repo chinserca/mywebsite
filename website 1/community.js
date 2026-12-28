@@ -59,7 +59,18 @@ window.HawkCatalogReady = (async function () {
     try { const value = await api('availability'); setCapacity(value); return value; }
     catch (error) { setCapacity(null); throw error; }
   }
-  window.Hawk = { products, money, readCart, writeCart, api, node, refreshCapacity, setCapacity, get capacity() { return capacity; }, get user() { return currentUser; } };
+  async function addToInventory(productId) {
+    await window.HawkAuth.requireUser(); currentUser = window.HawkAuth.user;
+    if (!products.some(product => product.id === productId)) throw new Error('This item couldn’t load. Refresh and try again.');
+    const spots = await refreshCapacity();
+    if (!spots.remaining) throw new Error('This week is full. New spots open Monday.');
+    const cart = readCart();
+    if (cart.reduce((a,x) => a+x.quantity,0) >= 15) throw new Error('Your inventory can hold up to 15 items at a time.');
+    const item = cart.find(x => x.id === productId);
+    if (item) item.quantity++; else cart.push({ id: productId, quantity: 1 });
+    writeCart(cart);
+  }
+  window.Hawk = { products, money, readCart, writeCart, api, node, refreshCapacity, setCapacity, addToInventory, get capacity() { return capacity; }, get user() { return currentUser; } };
   window.addEventListener('hawk:auth', event => { currentUser = event.detail; updateCount(); });
   window.addEventListener('storage', () => { updateCount(); window.dispatchEvent(new Event('hawk:cart')); });
   window.HawkAuth.ready.then(() => { currentUser = window.HawkAuth.user; updateCount(); });
@@ -81,6 +92,8 @@ window.HawkCatalogReady = (async function () {
   } catch { $('accountStatus').textContent = 'The latest collection couldn’t load. Refresh before ordering.'; }
   document.querySelectorAll('.catalog .card:not(.admin-add-card)').forEach((card, i) => {
     const product = products[i]; if (!product) return;
+    card.dataset.productId = product.id;
+    window.HawkProductDetails?.bindCard(card);
     const summary = node('p', 'No ratings yet', 'product-rating'); summary.dataset.ratingTopic = product.id;
     const actions = node('div', undefined, 'product-actions');
     const add = node('button', 'Add to inventory', 'button'); add.type = 'button';
@@ -90,14 +103,7 @@ window.HawkCatalogReady = (async function () {
     add.addEventListener('click', async () => {
       add.disabled = true;
       try {
-        await window.HawkAuth.requireUser(); currentUser = window.HawkAuth.user;
-        const spots = await refreshCapacity();
-        if (!spots.remaining) throw new Error('This week is full. New spots open Monday.');
-        const cart = readCart();
-        if (cart.reduce((a,x) => a+x.quantity,0) >= 15) throw new Error('Your inventory can hold up to 15 items at a time.');
-        const item = cart.find(x => x.id === product.id);
-        if (item) item.quantity++; else cart.push({ id: product.id, quantity: 1 });
-        writeCart(cart); status.textContent = 'Added! Open your inventory to review it.';
+        await addToInventory(product.id); status.textContent = 'Added! Open your inventory to review it.';
       } catch (error) { status.textContent = error.message; }
       finally { add.disabled = false; }
     });
