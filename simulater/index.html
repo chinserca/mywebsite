@@ -80,16 +80,23 @@
 </aside>
 <dialog id="controllerSetup" aria-labelledby="controllerTitle">
  <h2 id="controllerTitle">Controller setup</h2>
- <p>For a DJI FPV Remote Controller 2 or 3, connect a USB data cable to your computer and turn on the controller. Move a stick or use Connect DJI USB in desktop Chrome or Edge.</p>
+ <p>Connect your remote with a USB data cable and keep the aircraft powered off. Use desktop Chrome or Edge for DJI USB.</p>
  <p id="controllerDetected">Waiting for controller input…</p>
  <p>Hold both sticks in the middle, including the throttle if it doesn’t center itself. Then start calibration.</p>
  <div class="buttons">
-   <button type="button" id="djiConnect">Connect DJI USB</button>
+   <button type="button" id="djiConnect">Connect Avata FPV remote</button>
+   <button type="button" id="djiMiniConnect">Connect Mini 4K remote</button>
+   <button type="button" id="djiMiniDisconnect" hidden>Disconnect Mini USB</button>
    <button type="button" id="controllerBegin">Start calibration</button>
    <button type="button" id="controllerCapture" hidden>Set axis</button>
    <button type="button" id="controllerDone">Done</button>
  </div>
  <p role="status"></p>
+ <details>
+   <summary>DJI compatibility</summary>
+   <p>The Avata 2 uses the two-stick DJI FPV Remote Controller 3 with Goggles 3 or N3. RC Motion 3 and DJI Goggles 3 do not support flight simulators. Use the on-screen FPV view.</p>
+   <p>Mini 4K USB support is experimental and requires a compatible RC-N1 serial port. You can also fly with a USB transmitter such as FlySky.</p>
+ </details>
 </dialog>
 <dialog id="missionTeams" aria-labelledby="missionTeamsTitle">
  <h2 id="missionTeamsTitle">Teams</h2>
@@ -155,6 +162,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=ready" defer></script>
-<script type="module" src="simulator.js?v=dji-city"></script>
+<script type="module" src="simulator.js?v=dji-mini"></script>
 </body>
 </html>

@@ -7,9 +7,11 @@ const instructions=[
   'Hold the right stick up.'
 ];
 
-export function setupController(dialog,connect,setCalibration,pause){
+export function setupController(dialog,dji,djiMini,setCalibration,pause){
   const status=dialog.querySelector('[role="status"]');
   const pair=dialog.querySelector('#djiConnect');
+  const mini=dialog.querySelector('#djiMiniConnect');
+  const stopMini=dialog.querySelector('#djiMiniDisconnect');
   const begin=dialog.querySelector('#controllerBegin');
   const capture=dialog.querySelector('#controllerCapture');
   let active,initial=null,axes=[];
@@ -26,13 +28,28 @@ export function setupController(dialog,connect,setCalibration,pause){
     dialog.showModal();
   };
   dialog.querySelector('#controllerDone').onclick=()=>dialog.close();
-  pair.onclick=async()=>{
-    pair.disabled=true;
-    try{
-      if(await connect())status.textContent='USB device opened. Move both sticks until the controller is detected.';
-    }catch(error){
-      status.textContent=error.name==='NotAllowedError'?'The browser didn’t grant access to the controller.':error.message;
-    }finally{pair.disabled=false;}
+  function bindConnection(button,connect,pendingMessage){
+    button.onclick=async()=>{
+      pair.disabled=mini.disabled=true;
+      try{
+        if(await connect())status.textContent=pendingMessage;
+      }catch(error){
+        status.textContent=['NotAllowedError','NotFoundError'].includes(error.name)
+          ? 'No controller was selected. Check the USB cable and choose the controller in the browser prompt.'
+          : error.message;
+      }finally{pair.disabled=mini.disabled=false;}
+    };
+  }
+  bindConnection(pair,()=>dji.connect(),'Avata remote opened. Move the sticks, then start calibration.');
+  bindConnection(mini,async()=>{
+    const connected=await djiMini.connect();
+    if(connected)stopMini.hidden=false;
+    return connected;
+  },'Mini remote port opened. If no stick input appears, try the other DJI port if one is listed.');
+  stopMini.onclick=async()=>{
+    await djiMini.disconnect();
+    stopMini.hidden=true;
+    status.textContent='Mini USB disconnected.';
   };
   begin.onclick=()=>{
     if(!active){
@@ -67,7 +84,9 @@ export function setupController(dialog,connect,setCalibration,pause){
   };
   return pad=>{
     active=pad;
-    if(dialog.open)dialog.querySelector('#controllerDetected').textContent=pad
-      ? 'Detected · '+(pad.name??'Game controller'):'Waiting for controller input…';
+    if(!dialog.open)return;
+    const detection=dialog.querySelector('#controllerDetected');
+    const label=pad?'Detected · '+(pad.name??'Game controller'):'Waiting for controller input…';
+    if(detection.textContent!==label)detection.textContent=label;
   };
 }

@@ -1,4 +1,5 @@
 const djiVendor=0x2ca3;
+const deviceNames={0x1021:'DJI FPV Remote Controller 3 · Avata 2'};
 const axisUsages=new Set([0x30,0x31,0x32,0x33,0x34,0x35,0x36,0x37,0x38]);
 
 function inputAxes(collection){
@@ -90,7 +91,7 @@ export function createDjiInput(hid){
     },
     sample(){
       if(!device?.opened||!axes)return null;
-      return {id:`DJI USB ${device.productId.toString(16)}`,name:device.productName||'DJI USB controller',
+      return {id:`DJI USB ${device.productId.toString(16)}`,name:deviceNames[device.productId]??(device.productName||'DJI USB controller'),
         index:-1,connected:true,mapping:'',axes,buttons:[]};
     }
   };

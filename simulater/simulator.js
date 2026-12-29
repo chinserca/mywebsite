@@ -14,8 +14,9 @@ import {buildDrone} from './drone-model.js?v=city-refresh';
 import {animatePlane,buildPlane,flyPlane,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js';
 import {createFlightSky,lawnTexture} from './flight-scenery.js?v=backyard';
 import {createControllerReader,noController} from './gamepad.js?v=dji';
-import {createDjiInput} from './dji-controller.js';
-import {setupController} from './controller-setup.js';
+import {createDjiInput} from './dji-controller.js?v=mini';
+import {createMiniInput} from './dji-mini-input.js';
+import {setupController} from './controller-setup.js?v=mini';
 import {addCityDetails,cityWindowTexture} from './city-details.js';
 import {backyard,createBackyard,inBackyard,inBackyardScenery} from './backyard.js?v=woods';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js?v=rc-flight';
@@ -941,6 +942,7 @@ for(const button of document.querySelectorAll('[data-key]')){
 }
 const direction=(positive,negative)=>Number(keys.has(positive))-Number(keys.has(negative));
 const dji=createDjiInput(navigator.hid);
+const djiMini=createMiniInput(navigator.serial);
 const calibrations=new Map();
 function savedCalibration(id){
   if(!calibrations.has(id)){
@@ -956,12 +958,12 @@ function savedCalibration(id){
   return calibrations.get(id);
 }
 const readController=createControllerReader(()=>{
-  const direct=dji.sample();
+  const direct=djiMini.sample()??dji.sample();
   return direct?[direct]:navigator.getGamepads?.();
 },savedCalibration);
 const controllerDialog=el('controllerSetup');
 let returnToNeutral=false;
-const updateControllerSetup=setupController(controllerDialog,()=>dji.connect(),(id,profile)=>{
+const updateControllerSetup=setupController(controllerDialog,dji,djiMini,(id,profile)=>{
   calibrations.set(id,profile);
   try{localStorage.setItem('ac-flight-sticks:'+id,JSON.stringify(profile));}catch{}
 },()=>{
