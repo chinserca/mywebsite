@@ -42,31 +42,63 @@ test('Mini stick decoding handles split packets and discards malformed frames',a
   assert.deepEqual(reports,[[-1,0,.5,1]]);
 });
 
-test('Mini USB reads only the selected RC-N1 serial interface and clears controls on disconnect',async()=>{
-  const {createMiniInput}=await moduleReady;
-  let stream,closed=false;
-  const commands=[];
+function fakeSerial(responseSpeed){
+  const rates=[],commands=[],signals=[];
+  let closes=0;
   const port={
     getInfo:()=>({usbVendorId:0x2ca3,usbProductId:0x1020}),
-    async open(options){assert.deepEqual(options,{baudRate:115200});},
-    readable:new ReadableStream({start(controller){stream=controller;}}),
-    writable:new WritableStream({write(bytes){commands.push([...bytes]);}}),
-    async close(){closed=true;}
+    async open({baudRate}){
+      rates.push(baudRate);
+      let stream;
+      this.readable=new ReadableStream({start(controller){stream=controller;}});
+      this.writable=new WritableStream({write(bytes){
+        commands.push([...bytes]);
+        if(baudRate===responseSpeed&&bytes[10]===1)stream.enqueue(stickResponse([364,1024,1354,1684]));
+      }});
+    },
+    async setSignals(values){signals.push(values);},
+    async close(){closes++;}
   };
-  const input=createMiniInput({
+  const serial={
     async requestPort(options){
       assert.deepEqual(options,{filters:[{usbVendorId:0x2ca3,usbProductId:0x1020}]});
       return port;
     }
-  });
-  assert(await input.connect());
-  stream.enqueue(stickResponse([364,1024,1354,1684]));
+  };
+  return {serial,rates,commands,signals,get closes(){return closes;}};
+}
+
+test('Mini USB starts at the measured RC-N1C speed and reports connected after reading sticks',async()=>{
+  const {createMiniInput}=await moduleReady;
+  const hardware=fakeSerial(921600);
+  const input=createMiniInput(hardware.serial);
   assert.equal(input.sample(),null);
-  await new Promise(resolve=>setImmediate(resolve));
+  assert(await input.connect());
   assert.deepEqual(input.sample()?.axes,[-1,0,.5,1]);
+  assert.deepEqual(hardware.rates,[921600]);
+  assert.deepEqual(hardware.signals,[{dataTerminalReady:true,requestToSend:true}]);
   await input.disconnect();
   assert.equal(input.sample(),null);
-  assert(closed);
-  assert.equal(commands[0][10],0x24);
-  assert.equal(commands[1][10],1);
+  assert.equal(hardware.closes,1);
+  assert.equal(hardware.commands[0][10],0x24);
+  assert.equal(hardware.commands[1][10],1);
+});
+
+test('Mini USB retries at the older speed if the first port setting returns no stick data',async()=>{
+  const {createMiniInput}=await moduleReady;
+  const hardware=fakeSerial(115200);
+  const input=createMiniInput(hardware.serial);
+  assert(await input.connect());
+  assert.deepEqual(hardware.rates,[921600,115200]);
+  assert.equal(hardware.closes,1);
+  await input.disconnect();
+});
+
+test('Mini USB gives a port selection hint when USB opens but stick input never arrives',async()=>{
+  const {createMiniInput}=await moduleReady;
+  const hardware=fakeSerial(0);
+  const input=createMiniInput(hardware.serial);
+  await assert.rejects(input.connect(),/opened but sent no data.*other DJI port/);
+  assert.equal(input.sample(),null);
+  assert.equal(hardware.closes,2);
 });

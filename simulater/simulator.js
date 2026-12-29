@@ -15,8 +15,8 @@ import {animatePlane,buildPlane,flyPlane,groundPlane,newPlaneFlight,rcCeiling,rc
 import {createFlightSky,lawnTexture} from './flight-scenery.js?v=backyard';
 import {createControllerReader,noController} from './gamepad.js?v=dji';
 import {createDjiInput} from './dji-controller.js?v=mini';
-import {createMiniInput} from './dji-mini-input.js';
-import {setupController} from './controller-setup.js?v=mini';
+import {createMiniInput} from './dji-mini-input.js?v=rc-n1c';
+import {setupController} from './controller-setup.js?v=rc-n1c';
 import {addCityDetails,cityWindowTexture} from './city-details.js';
 import {backyard,createBackyard,inBackyard,inBackyardScenery} from './backyard.js?v=woods';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js?v=rc-flight';

@@ -42,10 +42,12 @@ export function setupController(dialog,dji,djiMini,setCalibration,pause){
   }
   bindConnection(pair,()=>dji.connect(),'Avata remote opened. Move the sticks, then start calibration.');
   bindConnection(mini,async()=>{
+    status.textContent='Select the DJI port. The simulator will check for stick readings before connecting.';
+    stopMini.hidden=true;
     const connected=await djiMini.connect();
     if(connected)stopMini.hidden=false;
     return connected;
-  },'Mini remote port opened. If no stick input appears, try the other DJI port if one is listed.');
+  },'Mini stick input detected. Center the sticks, then start calibration.');
   stopMini.onclick=async()=>{
     await djiMini.disconnect();
     stopMini.hidden=true;
