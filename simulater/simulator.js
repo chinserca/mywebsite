@@ -9,7 +9,7 @@ import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=drag-source';
-import {setupSound} from './sound.js?v=controller';
+import {setupSound} from './sound.js?v=landing';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {animatePlane,buildPlane,flyPlane,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js';
 import {createFlightSky,lawnTexture} from './flight-scenery.js?v=backyard';
@@ -726,6 +726,7 @@ function clearCourse(){
   el('course').setAttribute('aria-pressed','false');
 }
 function resetVehicle({course=false}={}){
+  sound.stopLanding();
   leaveLobby();
   stopFollowing();
   hovering=false;
@@ -837,6 +838,7 @@ el('vehicles').append(createButton);
 setupWorkshop(vehicles,choose,config=>vehicleSlots.indexOf(config),missionMode);
 el('garage').onclick=()=>{
   sound.stopStartup();
+  sound.stopLanding();
   keys.clear();
   clearCourse();
   stopFollowing();
@@ -1222,6 +1224,7 @@ function tick(now){
         if(!planeFlight.grounded)damage(groundPlane(planeFlight,velocity),now);
         landed=true;
       }else if(drone){
+        if(!landed&&!wreckLanded)sound.landing();
         landed=true;
         velocity.set(0,0,0);
       }

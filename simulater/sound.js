@@ -16,6 +16,27 @@ export function setupSound(button){
   const rotors=[];
   let enabled=false, explicitlyMuted=false, startupSelection=0;
   const startupTones=new Set();
+  let landingSpeech;
+
+  function stopLanding(){
+    if(!landingSpeech)return;
+    landingSpeech=null;
+    globalThis.speechSynthesis.cancel();
+  }
+
+  function landing(){
+    if(!enabled||document.hidden||!globalThis.speechSynthesis||
+      typeof SpeechSynthesisUtterance!=='function')return;
+    stopLanding();
+    const callout=new SpeechSynthesisUtterance('Landing');
+    callout.lang='en-US';
+    callout.rate=.95;
+    callout.onend=callout.onerror=()=>{
+      if(landingSpeech===callout)landingSpeech=null;
+    };
+    landingSpeech=callout;
+    globalThis.speechSynthesis.speak(callout);
+  }
 
   function stopStartup(){
     startupSelection++;
@@ -120,20 +141,21 @@ export function setupSound(button){
     }
     enabled=!enabled;
     explicitlyMuted=!enabled;
-    if(explicitlyMuted)stopStartup();
+    if(explicitlyMuted){stopStartup();stopLanding();}
     button.setAttribute('aria-pressed',String(enabled));
     button.textContent=enabled?'Sound: On':'Sound: Off';
     updateVolume();
   };
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden)stopStartup();
+    if(document.hidden){stopStartup();stopLanding();}
     updateVolume();
   });
 
   return {
-    stopStartup,
+    stopStartup,landing,stopLanding,
     async startup(name){
       stopStartup();
+      stopLanding();
       const selection=startupSelection;
       if(!Object.hasOwn(droneAudio,name)||explicitlyMuted||document.hidden)return;
       const profile=droneAudio[name];
