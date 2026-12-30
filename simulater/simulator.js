@@ -11,7 +11,8 @@ import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=drag-source';
 import {setupSound} from './sound.js?v=landing';
 import {buildDrone} from './drone-model.js?v=city-refresh';
-import {animatePlane,buildPlane,flyPlane,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js';
+import {animatePlane,buildPlane,flyPlane,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js?v=aircraft-systems';
+import {createRcPayloads} from './rc-payloads.js';
 import {createFlightSky,lawnTexture} from './flight-scenery.js?v=backyard';
 import {createControllerReader,noController} from './gamepad.js?v=dji';
 import {createDjiInput} from './dji-controller.js?v=mini';
@@ -727,6 +728,7 @@ function clearCourse(){
 }
 function resetVehicle({course=false}={}){
   sound.stopLanding();
+  rcPayloads.clear();
   leaveLobby();
   stopFollowing();
   hovering=false;
@@ -742,6 +744,7 @@ function resetVehicle({course=false}={}){
   spinRemaining=0;
   landed=vehicle.kind!=='car';
   planeFlight=vehicle.kind==='plane'?newPlaneFlight():null;
+  if(planeFlight)showPlaneSystems();
   battery=100;
   emergencyLanding=false;
   collisionFall=false;
@@ -807,6 +810,7 @@ function choose(config){
   boostButton.setAttribute('aria-label',plane?'Decrease throttle':config.thrusters?'Forward boost':'Descend');
   el('vehicleName').textContent=config.name;
   el('flightPower').hidden=!plane;
+  el('fixedWingSystems').hidden=!plane;
   el('controls').textContent=config.kind==='drone'
     ? 'WASD move · ↑ take off or climb · ↓ descend or land · ←/→ turn · Space hover · C change view'
     : plane?'W/S throttle · ↑ nose down · ↓ nose up · ←/→ bank · A/D rudder · F flaps · C cockpit'
@@ -845,6 +849,7 @@ el('garage').onclick=()=>{
   releaseHover();
   leaveLobby();
   model.visible=false;
+  rcPayloads.clear();
   mission?.cancel();
   mission?.drop(position,yaw);
   mission?.hideMarkers();
@@ -905,6 +910,42 @@ el('course').onclick=()=>{
   showGate();
 };
 const movement=['w','a','s','d','arrowleft','arrowright','arrowup','arrowdown',' ','shift','f'];
+const planeActions={g:'gear',l:'lights',b:'bomb',m:'missile'};
+function showPlaneSystems(){
+  el('gearSwitch').textContent=planeFlight.gearDown?'Gear down · G':'Gear up · G';
+  el('gearSwitch').setAttribute('aria-pressed',String(planeFlight.gearDown));
+  el('lightSwitch').textContent=planeFlight.lights?'Lights on · L':'Lights off · L';
+  el('lightSwitch').setAttribute('aria-pressed',String(planeFlight.lights));
+  const bombs=planeFlight.bombs,missiles=planeFlight.missiles;
+  el('dropBomb').textContent='Drop bomb · B · '+bombs;
+  el('dropMissile').textContent='Drop missile · M · '+missiles;
+  el('dropBomb').disabled=bombs===0;
+  el('dropMissile').disabled=missiles===0;
+}
+function usePlaneSystem(action){
+  if(vehicle?.kind!=='plane'||!health)return;
+  if(action==='gear'){
+    if(planeFlight.grounded&&planeFlight.gearDown){
+      el('raceStatus').textContent='Take off before retracting the landing gear.';
+      return;
+    }
+    planeFlight.gearDown=!planeFlight.gearDown;
+  }else if(action==='lights')planeFlight.lights=!planeFlight.lights;
+  else{
+    const stores=action==='bomb'?'bombs':'missiles';
+    if(!planeFlight[stores])return;
+    if(planeFlight.grounded){
+      el('raceStatus').textContent='Take off before dropping a payload.';
+      return;
+    }
+    planeFlight[stores]--;
+    rcPayloads.release(action,position,planeFlight.attitude,velocity);
+  }
+  showPlaneSystems();
+}
+for(const [id,action] of [['gearSwitch','gear'],['lightSwitch','lights'],['dropBomb','bomb'],['dropMissile','missile']]){
+  el(id).onclick=()=>usePlaneSystem(action);
+}
 el('hud').addEventListener('click',event=>{
   // Return Space to vehicle controls after a mouse or touch activation.
   if(event.detail>0&&event.target instanceof HTMLButtonElement)event.target.blur();
@@ -919,6 +960,11 @@ addEventListener('keydown',event=>{
     return;
   }
   if(key==='c'&&!event.repeat){toggleCamera();return;}
+  if(vehicle.kind==='plane'&&Object.hasOwn(planeActions,key)){
+    event.preventDefault();
+    if(!event.repeat)usePlaneSystem(planeActions[key]);
+    return;
+  }
   if(movement.includes(key)&&(key!=='f'||vehicle.kind==='plane')){
     event.preventDefault();
     if(!health)return;
@@ -1031,6 +1077,12 @@ function surfaceBelow(x,z,maxY,clearance){
   }
   return surface;
 }
+const rcPayloads=createRcPayloads(scene,(from,to)=>{
+  return to.y<=surfaceBelow(to.x,to.z,from.y,0)||
+    blocksMotion(obstacles,from.x,from.z,to.x,to.y,to.z);
+},impact=>{
+  if(impact.distanceTo(position)<40)sound.impact(9);
+});
 const fallAcceleration=22;
 const fallSpeedLimit=42;
 let last=performance.now();
@@ -1050,7 +1102,7 @@ function tick(now){
     if(gamepad.cameraPressed)toggleCamera();
     const drone=vehicle.kind==='drone';
     const plane=vehicle.kind==='plane';
-    const clearance=plane?rcClearance:drone?landingHeight:0;
+    const clearance=plane?.27+(rcClearance-.27)*planeFlight.gear:drone?landingHeight:0;
     const lift=health>0&&vehicle.thrusters&&(keys.has(' ')||gamepad.action);
     const boost=health>0&&vehicle.thrusters&&(keys.has('shift')||gamepad.boost);
     const throttle=plane?mixed(gamepad.throttle,'w','s'):mixed(gamepad.drive,'w','s');
@@ -1244,7 +1296,7 @@ function tick(now){
       model.quaternion.copy(planeFlight.attitude);
       planeAngles.setFromQuaternion(model.quaternion);
       yaw=planeAngles.y;
-      animatePlane(model.userData.plane,planeFlight,dt);
+      animatePlane(model.userData.plane,planeFlight,dt,now);
     }else model.rotation.y=yaw;
     model.visible=!firstPerson;
     const groundSpeed=Math.hypot(velocity.x,velocity.z);
@@ -1293,6 +1345,7 @@ function tick(now){
   sun.position.copy(sunOffset).lerp(eveningSunOffset,yardLighting).add(sun.target.position);
   if(!indoors){
     updateTraffic((performance.timeOrigin+now)/1000);
+    rcPayloads.update(dt);
     if(vehicle)mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
   }
   updateSky(camera,yardLighting);

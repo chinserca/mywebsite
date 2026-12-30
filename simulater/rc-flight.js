@@ -23,7 +23,7 @@ const target=new Vector3();
 
 export function newPlaneFlight(){
   return {throttle:0,airSpeed:0,pitch:0,roll:0,rudder:0,flaps:0,stalled:false,grounded:true,
-    attitude:new Quaternion()};
+    attitude:new Quaternion(),gearDown:true,gear:1,lights:false,bombs:3,missiles:3};
 }
 
 export function flyPlane(plane,config,input,velocity,wind,dt,alive){
@@ -35,10 +35,11 @@ export function flyPlane(plane,config,input,velocity,wind,dt,alive){
   plane.roll+=((alive?input.roll:0)-plane.roll)*servo;
   plane.rudder+=((alive?input.rudder:0)-plane.rudder)*servo;
   plane.flaps+=(Number(input.flaps&&alive)-plane.flaps)*servo;
+  plane.gear+=clamp(Number(plane.gearDown)-plane.gear,-dt*1.9,dt*1.9);
   const attitude=plane.attitude;
   if(plane.grounded){
     plane.stalled=false;
-    plane.airSpeed=Math.max(0,plane.airSpeed+(plane.throttle*13-2-plane.airSpeed*.38)*dt);
+    plane.airSpeed=Math.max(0,plane.airSpeed+(plane.throttle*13*Number(plane.gear>.95)-2-plane.airSpeed*.38)*dt);
     attitude.multiply(controlRotation.setFromAxisAngle(worldUp,-plane.rudder*dt*Math.min(1.35,plane.airSpeed/4)));
     forward.copy(forwardAxis).applyQuaternion(attitude);
     velocity.copy(forward).multiplyScalar(plane.airSpeed);
@@ -65,7 +66,7 @@ export function flyPlane(plane,config,input,velocity,wind,dt,alive){
     attitude.premultiply(controlRotation.setFromAxisAngle(worldUp,bank*dt*.8*effectiveness));
     forward.copy(forwardAxis).applyQuaternion(attitude);
   }
-  const desiredSpeed=config.speed*(.4+plane.throttle*.6)-forward.y*12-plane.flaps*4;
+  const desiredSpeed=config.speed*(.4+plane.throttle*.6)-forward.y*12-plane.flaps*4-plane.gear*1.25;
   plane.airSpeed=Math.max(0,plane.airSpeed+(alive?desiredSpeed-plane.airSpeed:-plane.airSpeed)*dt*.82);
   if(plane.stalled)plane.airSpeed=Math.max(plane.airSpeed,airspeed*.45);
   // Pilots can hold an inverted attitude. Without back pressure correction it sinks.
@@ -78,7 +79,7 @@ export function flyPlane(plane,config,input,velocity,wind,dt,alive){
 
 export function groundPlane(plane,velocity){
   const upright=worldUp.dot(target.copy(worldUp).applyQuaternion(plane.attitude));
-  const impact=Math.max(0,-velocity.y-2)*12+Math.max(0,.82-upright)*68;
+  const impact=Math.max(0,-velocity.y-2)*12+Math.max(0,.82-upright)*68+(plane.gear<.95?22:0);
   plane.grounded=true;
   plane.stalled=false;
   plane.airSpeed=impact>0?0:Math.hypot(velocity.x,velocity.z)*.83;
@@ -99,7 +100,23 @@ export function buildPlane(config,{group,mesh,box}){
   canopy.scale.set(.195,.16,.47);
   canopy.material.roughness=.22;
   const wingY=high?.2:-.09;
-  const ailerons=[],flaps=[];
+  const ailerons=[],flaps=[],wheels=[],lights=[];
+  function addLight(x,y,z,color,kind){
+    const light=mesh(new SphereGeometry(.066,12,8),color,x,y,z,group);
+    light.material.emissive.setHex(color);
+    light.material.emissiveIntensity=0;
+    light.castShadow=false;
+    lights.push({light,kind});
+  }
+  function wheelAt(x,y,z,radius){
+    const gear=new Group();
+    gear.position.set(x,y+.24,z);
+    group.add(gear);
+    const tire=mesh(new CylinderGeometry(radius,radius,.075,16),0x222830,0,-.24,0,gear);
+    tire.rotation.z=Math.PI/2;
+    box(.045,.23,.043,0x64727d,0,-.115,0,gear);
+    wheels.push(gear);
+  }
   for(const side of [-1,1]){
     const half=config.span/2;
     box(half,.10,.67,config.paint,side*half/2,wingY,.01,group);
@@ -114,10 +131,13 @@ export function buildPlane(config,{group,mesh,box}){
     box(half*.39,.05,.19,config.paint,side*half*.28,wingY,.09,flap);
     group.add(flap);
     flaps.push(flap);
-    const wheel=mesh(new CylinderGeometry(.12,.12,.068,16),0x222830,side*.43,-.34,-.17,group);
-    wheel.rotation.z=Math.PI/2;
-    box(.04,.23,.04,0x64727d,side*.37,-.24,-.17,group).rotation.z=side*.32;
+    wheelAt(side*.43,-.40,.12,.12);
+    addLight(side*half,wingY,-.08,side<0?0xff322f:0x2cff6b,'navigation');
   }
+  wheelAt(0,-.42,-.77,.10);
+  addLight(0,.42,.9,0xff3e33,'beacon');
+  addLight(-.29,-.10,-.4,0xfff2c1,'landing');
+  addLight(.29,-.10,-.4,0xfff2c1,'landing');
   box(.98,.055,.34,trim,0,.10,.92,group);
   box(.064,.41,.32,config.paint,0,.29,.93,group);
   const elevator=new Group();
@@ -134,10 +154,19 @@ export function buildPlane(config,{group,mesh,box}){
   const spinner=mesh(new SphereGeometry(.115,16,10),trim,0,0,-.035,propeller);
   spinner.scale.z=1.3;
   group.add(propeller);
-  return {ailerons,flaps,elevator,rudder,propeller};
+  return {ailerons,flaps,elevator,rudder,propeller,wheels,lights};
 }
 
-export function animatePlane(parts,flight,dt){
+export function animatePlane(parts,flight,dt,now){
+  for(const group of parts.wheels){
+    group.scale.y=Math.max(.01,flight.gear);
+    group.visible=flight.gear>.05;
+  }
+  for(const {light,kind} of parts.lights){
+    const on=flight.lights&&(kind==='navigation'||(kind==='landing'?flight.gear>.75:now%1050<150));
+    light.material.emissiveIntensity=on?(kind==='landing'?3:2):0;
+    light.scale.setScalar(on?1.22:1);
+  }
   parts.elevator.rotation.x=-flight.pitch*.44;
   parts.rudder.rotation.y=-flight.rudder*.48;
   parts.ailerons[0].rotation.x=flight.roll*.44;

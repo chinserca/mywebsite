@@ -66,3 +66,19 @@ test('a gentle landing is safe and an inverted ground strike causes damage',asyn
   assert.equal(velocity.lengthSq(),0);
   assert(plane.grounded);
 });
+
+test('landing gear retracts in flight and a wheels-up touchdown damages the airframe',async()=>{
+  const {flyPlane,groundPlane,newPlaneFlight,rcPlanes}=await flight;
+  const plane=newPlaneFlight();
+  const velocity=new Vector3(0,0,-18);
+  Object.assign(plane,{grounded:false,airSpeed:18,throttle:.5,gearDown:false});
+  assert.equal(plane.gear,1);
+  advance(flyPlane,plane,rcPlanes[0],velocity,.7,neutral);
+  assert.equal(plane.gear,0);
+  velocity.set(0,-1,-12);
+  assert(groundPlane(plane,velocity)>0);
+  assert.equal(plane.throttle,0);
+  plane.gearDown=true;
+  advance(flyPlane,plane,rcPlanes[0],velocity,.7,neutral);
+  assert.equal(plane.gear,1);
+});

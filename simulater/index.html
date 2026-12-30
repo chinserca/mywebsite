@@ -34,6 +34,12 @@
  <label for="health">Health <progress id="health"></progress> <span id="healthValue"></span></label>
  <p id="batteryMeter" hidden><label for="battery">Battery <progress id="battery" max="100" value="100"></progress> <span id="batteryValue">100%</span></label></p>
  <p id="flightPower" hidden></p>
+ <div class="buttons" id="fixedWingSystems" aria-label="Fixed-wing controls" hidden>
+  <button id="gearSwitch" type="button" aria-pressed="true">Gear down · G</button>
+  <button id="lightSwitch" type="button" aria-pressed="false">Lights off · L</button>
+  <button id="dropBomb" type="button">Drop bomb · B</button>
+  <button id="dropMissile" type="button">Drop missile · M</button>
+ </div>
  <p id="controls"></p>
  <p data-controller></p>
  <div class="buttons"><button type="button" data-controller-setup>Controller setup</button><button id="camera">View · Chase</button><button id="reset">Reset vehicle</button><button id="course" aria-pressed="false">Start course</button><button id="hover" hidden aria-pressed="false">Hover · Space</button><button id="sound" aria-pressed="false">Sound: Off</button><button id="toggleChat" aria-controls="chatPanel" aria-expanded="false">Chat</button></div>
@@ -162,6 +168,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=ready" defer></script>
-<script type="module" src="simulator.js?v=landing-callout"></script>
+<script type="module" src="simulator.js?v=aircraft-systems"></script>
 </body>
 </html>
