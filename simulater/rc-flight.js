@@ -22,7 +22,7 @@ const relativeAir=new Vector3();
 const target=new Vector3();
 
 export function newPlaneFlight(){
-  return {throttle:0,airSpeed:0,pitch:0,roll:0,rudder:0,flaps:0,stalled:false,grounded:true,
+  return {throttle:0,airSpeed:0,pitch:0,roll:0,rudder:0,flaps:0,stalled:false,grounded:true,supportY:0,
     attitude:new Quaternion(),gearDown:true,gear:1,lights:false,bombs:3,missiles:3};
 }
 
@@ -77,10 +77,24 @@ export function flyPlane(plane,config,input,velocity,wind,dt,alive){
   velocity.lerp(target,1-Math.exp(-dt*(plane.stalled?1.65:3.5)));
 }
 
-export function groundPlane(plane,velocity){
+export function followPlaneSurface(plane,proposed,velocity,surface,clearance){
+  const supportY=surface-clearance;
+  if(plane.supportY-supportY>.3){
+    // The next lower roof or street is below the wheels, not holding them up.
+    plane.grounded=false;
+    velocity.y=Math.min(velocity.y,-.65);
+    return;
+  }
+  plane.supportY=supportY;
+  proposed.y=surface;
+  velocity.y=0;
+}
+
+export function groundPlane(plane,velocity,supportY=0){
   const upright=worldUp.dot(target.copy(worldUp).applyQuaternion(plane.attitude));
   const impact=Math.max(0,-velocity.y-2)*12+Math.max(0,.82-upright)*68+(plane.gear<.95?22:0);
   plane.grounded=true;
+  plane.supportY=supportY;
   plane.stalled=false;
   plane.airSpeed=impact>0?0:Math.hypot(velocity.x,velocity.z)*.83;
   if(impact>0)plane.throttle=0;

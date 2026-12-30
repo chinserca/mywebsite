@@ -82,3 +82,30 @@ test('landing gear retracts in flight and a wheels-up touchdown damages the airf
   advance(flyPlane,plane,rcPlanes[0],velocity,.7,neutral);
   assert.equal(plane.gear,1);
 });
+
+test('an RC plane rolling off a roof loses ground support and descends',async()=>{
+  const {followPlaneSurface,flyPlane,groundPlane,newPlaneFlight,rcClearance,rcPlanes}=await flight;
+  const plane=newPlaneFlight();
+  const velocity=new Vector3(0,-1,-4);
+  const roof=31;
+  groundPlane(plane,velocity,roof);
+  const proposed=new Vector3(0,roof+rcClearance,0);
+  followPlaneSurface(plane,proposed,velocity,roof+rcClearance,rcClearance);
+  assert(plane.grounded);
+  assert.equal(proposed.y,roof+rcClearance);
+  followPlaneSurface(plane,proposed,velocity,rcClearance,rcClearance);
+  assert(!plane.grounded);
+  assert(velocity.y<0);
+  assert.equal(proposed.y,roof+rcClearance);
+  advance(flyPlane,plane,rcPlanes[1],velocity,.2,neutral);
+  assert(velocity.y<-.65);
+});
+
+test('extending the wheels on a roof adjusts the plane height without losing support',async()=>{
+  const {followPlaneSurface,newPlaneFlight,rcClearance}=await flight;
+  const plane=newPlaneFlight();
+  plane.supportY=18;
+  const proposed=new Vector3(0,18.27,0);
+  followPlaneSurface(plane,proposed,new Vector3(),18+rcClearance,rcClearance);
+  assert.deepEqual([plane.grounded,plane.supportY,proposed.y],[true,18,18+rcClearance]);
+});

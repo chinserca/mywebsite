@@ -11,7 +11,7 @@ import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=drag-source';
 import {setupSound} from './sound.js?v=landing';
 import {buildDrone} from './drone-model.js?v=city-refresh';
-import {animatePlane,buildPlane,flyPlane,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js?v=aircraft-systems';
+import {animatePlane,buildPlane,flyPlane,followPlaneSurface,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js?v=roof-contact';
 import {createRcPayloads} from './rc-payloads.js';
 import {createFlightSky,lawnTexture} from './flight-scenery.js?v=backyard';
 import {createControllerReader,noController} from './gamepad.js?v=dji';
@@ -1267,13 +1267,18 @@ function tick(now){
       const ceiling=obstacles.find(o=>o.walls&&position.y<o.height-.24&&proposed.y>=o.height-.5&&Math.abs(position.x-o.x)<o.width&&Math.abs(position.z-o.z)<o.depth);
       if(ceiling){proposed.y=Math.min(proposed.y,ceiling.height-.5);velocity.y=0;}
     }
-    const surface=velocity.y<=0?surfaceBelow(proposed.x,proposed.z,position.y,clearance):clearance;
+    const surface=velocity.y<=0
+      ? surfaceBelow(proposed.x,proposed.z,plane&&planeFlight.grounded?planeFlight.supportY+clearance+.3:position.y,clearance)
+      : clearance;
     const touchingSurface=proposed.y<=surface;
     const wreckLanded=drone&&(!health||collisionFall)&&touchingSurface;
-    if(touchingSurface&&velocity.y<0){
+    if(plane&&planeFlight.grounded){
+      followPlaneSurface(planeFlight,proposed,velocity,surface,clearance);
+      landed=planeFlight.grounded;
+    }else if(touchingSurface&&velocity.y<0){
       proposed.y=surface;
       if(plane){
-        if(!planeFlight.grounded)damage(groundPlane(planeFlight,velocity),now);
+        damage(groundPlane(planeFlight,velocity,surface-clearance),now);
         landed=true;
       }else if(drone){
         if(!landed&&!wreckLanded)sound.landing();
@@ -1306,7 +1311,7 @@ function tick(now){
       lastFlightReadout=now;
       const kmh=Math.round(groundSpeed*3.6);
       if(plane){
-        const state=!health?(landed?'Crashed':'Falling'):landed?'On ground':planeFlight.stalled?'STALL':1-2*(model.quaternion.x**2+model.quaternion.z**2)<0?'Inverted':'Flying';
+        const state=!health?(landed?'Crashed':'Falling'):landed?(planeFlight.supportY>.5?'On rooftop':'On ground'):planeFlight.stalled?'STALL':1-2*(model.quaternion.x**2+model.quaternion.z**2)<0?'Inverted':'Flying';
         telemetry.textContent=Math.round(planeFlight.airSpeed*3.6)+' km/h airspeed · '+position.y.toFixed(1)+' m · '+state;
         el('flightPower').textContent=Math.round(planeFlight.throttle*100)+'% throttle'+(planeFlight.flaps>.1?' · Flaps down':'');
       }else telemetry.textContent=kmh+' km/h'+(drone||vehicle.thrusters?' · Altitude '+position.y.toFixed(1)+' m'+(drone&&!health?(wreckLanded?' · Crashed':' · Falling'):landed?' · Landed':hovering?' · Hover locked':''):'');
