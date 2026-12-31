@@ -9,11 +9,12 @@ import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=drag-source';
-import {setupSound} from './sound.js?v=landing';
+import {setupSound} from './sound.js?v=weather';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {animatePlane,buildPlane,flyPlane,followPlaneSurface,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js?v=roof-contact';
+import {applyWeatherCommand,createFlightWeather} from './flight-weather.js';
 import {createRcPayloads} from './rc-payloads.js';
-import {createFlightSky,lawnTexture} from './flight-scenery.js?v=backyard';
+import {createFlightSky,lawnTexture} from './flight-scenery.js?v=weather';
 import {createControllerReader,noController} from './gamepad.js?v=dji';
 import {createDjiInput} from './dji-controller.js?v=mini';
 import {createMiniInput} from './dji-mini-input.js?v=rc-n1c';
@@ -72,6 +73,11 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9d7f1);
 scene.fog = new THREE.FogExp2(0xb8c8cf,.0019);
 const updateSky=createFlightSky(scene);
+let environment={time:'Day',weather:'Clear'};
+const updateWeather=createFlightWeather(scene,matchMedia('(prefers-reduced-motion: reduce)').matches,()=>sound.thunder());
+const daytimeFog=new THREE.Color(0xb8c8cf);
+const rainFog=new THREE.Color(0x73828f);
+const nightFog=new THREE.Color(0x28354c);
 const camera = new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.08,650);
 let renderer;
 try {
@@ -526,6 +532,12 @@ renderer.domElement.addEventListener('click',event=>{
 });
 function runFlightCommand(text){
   const command=text.trim().toLowerCase();
+  const updated=applyWeatherCommand(environment,command);
+  if(updated){
+    environment=updated;
+    el('flightEnvironment').textContent=environment.time+' · '+environment.weather;
+    return;
+  }
   const status=el('followStatus');
   if(command==='/unfollow'||command==='/stop'){
     if(followTarget)stopFollowing();
@@ -1343,9 +1355,11 @@ function tick(now){
   camera.updateMatrixWorld();
   const yardView=!missionMode&&inBackyard(camera.position.x,camera.position.z);
   yardLighting+=(Number(yardView)-yardLighting)*Math.min(1,dt*3);
-  scene.fog.density=.0019+yardLighting*.0048;
-  ambient.intensity=2.1-yardLighting*.53;
-  sun.intensity=2.7+yardLighting*.45;
+  const weather=updateWeather(environment,camera,now,dt,indoors);
+  scene.fog.density=.0019+yardLighting*.0048+weather.wet*.003+weather.storm*.002;
+  scene.fog.color.copy(daytimeFog).lerp(rainFog,weather.wet).lerp(nightFog,weather.night);
+  ambient.intensity=(2.1-yardLighting*.53)*(1-weather.night*.62)*(1-weather.wet*.24)+weather.flash*.34;
+  sun.intensity=(2.7+yardLighting*.45)*(1-weather.night*.92)*(1-weather.wet*.72)+weather.flash*.65;
   sun.target.position.set(position.x,0,position.z);
   sun.position.copy(sunOffset).lerp(eveningSunOffset,yardLighting).add(sun.target.position);
   if(!indoors){
@@ -1353,7 +1367,7 @@ function tick(now){
     rcPayloads.update(dt);
     if(vehicle)mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
   }
-  updateSky(camera,yardLighting);
+  updateSky(camera,yardLighting,weather);
   updatePeers(dt);
   renderer.render(indoors?lobby.scene:scene,camera);
   requestAnimationFrame(tick);

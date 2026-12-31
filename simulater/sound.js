@@ -228,6 +228,22 @@ export function setupSound(button){
       air.frequency.setTargetAtTime(190+airflowSpeed*32+thrust*350,now,.15);
       airGain.gain.setTargetAtTime(vehicle?Math.min(.22,airflowSpeed*(firstPerson?.005:.003)+thrust*.055):0,now,.15);
     },
+    thunder(){
+      if(!enabled||document.hidden)return;
+      const now=context.currentTime;
+      const rumble=context.createBufferSource();
+      rumble.buffer=noise;
+      const filter=context.createBiquadFilter();
+      filter.type='lowpass';
+      filter.frequency.setValueAtTime(260,now);
+      filter.frequency.exponentialRampToValueAtTime(48,now+1.65);
+      const gain=context.createGain();
+      gain.gain.setValueAtTime(.001,now);
+      gain.gain.exponentialRampToValueAtTime(.29,now+.17);
+      gain.gain.exponentialRampToValueAtTime(.001,now+1.8);
+      rumble.connect(filter).connect(gain).connect(master);
+      rumble.start(now);
+    },
     impact(amount){
       if(!enabled||document.hidden)return;
       const now=context.currentTime;
