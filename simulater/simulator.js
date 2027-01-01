@@ -434,6 +434,12 @@ for(const [x,z] of junctions){
   }
 }
 addCityDetails(scene,avenueXs,streetZs,streetscapeBlocks,junctions);
+const minimap=el('flightMap');
+const updateMinimap=createFlightMap(minimap,{
+  limit:cityLimit,avenues:avenueXs,streets:streetZs,roofs,
+  parks:missionMode?[]:parks,runway:missionMode?null:runway,backyard:missionMode?null:backyard,
+  pads:missionMode?missionPads:[[-26,10]]
+});
 const updateTraffic=createCityTraffic(scene,box);
 const routes = {
   plane:[[405,6,-274],[405,15,-338],[365,28,-365],[310,32,-330],[260,34,-283]],
@@ -808,7 +814,7 @@ function choose(config){
   fpvInfo.hidden=true;
   el('camera').textContent='View · Chase';
   el('picker').hidden=true;
-  el('garage').hidden=el('hud').hidden=el('touch').hidden=false;
+  el('garage').hidden=el('hud').hidden=el('touch').hidden=minimap.hidden=false;
   el('touch').querySelector('.altitude').hidden=false;
   el('touch').querySelector('.turning').hidden=config.kind!=='drone';
   const plane=config.kind==='plane';
@@ -879,7 +885,7 @@ el('garage').onclick=()=>{
   updateFlightAlert('',performance.now());
   fpvInfo.hidden=true;
   el('picker').hidden=false;
-  el('garage').hidden=el('hud').hidden=el('touch').hidden=true;
+  el('garage').hidden=el('hud').hidden=el('touch').hidden=minimap.hidden=true;
 };
 function toggleCamera(){
   firstPerson=!firstPerson;
@@ -1419,6 +1425,7 @@ function tick(now){
   updateSky(camera,yardLighting,weather);
   updateRcLights(vehicle?.kind==='plane'?planeFlight:null,position,weather.night*.83+weather.storm*.17);
   updatePeers(dt);
+  if(vehicle)updateMinimap(now,networkPosition(),yaw,peers.values(),gates.visible?marker.position:null);
   renderer.render(indoors?lobby.scene:scene,camera);
   requestAnimationFrame(tick);
 }

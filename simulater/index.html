@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Simulator</title>
-<link rel="stylesheet" href="style.css?v=flight-alerts">
+<link rel="stylesheet" href="style.css?v=flight-map">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -67,6 +67,7 @@
    </div>
  </section>
 </section>
+<canvas id="flightMap" width="320" height="320" role="img" aria-label="North-up minimap. The gold arrow shows your vehicle and heading." hidden></canvas>
 <div id="fpvInfo" hidden aria-label="Flight instruments">
  <span class="fpv-reticle" aria-hidden="true"></span>
  <div class="fpv-instruments"><span id="fpvSpeed"></span><span id="fpvAltitude"></span><span id="fpvDistance"></span><span id="fpvPower"></span></div>
@@ -180,6 +181,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=ready" defer></script>
-<script type="module" src="simulator.js?v=spoken-alerts"></script>
+<script type="module" src="simulator.js?v=flight-map"></script>
 </body>
 </html>

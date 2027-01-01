@@ -111,3 +111,11 @@ h1 { margin: 0; }
 #controllerSetup p { line-height: 1.48; }
 
 #flightAlert { color: #ffd16f; font-weight: 700; }
+
+#flightMap { position: fixed; z-index: 2; left: max(12px,env(safe-area-inset-left)); bottom: max(12px,env(safe-area-inset-bottom)); width: clamp(97px,14vw,155px); height: auto; border: 1px solid #698597; border-radius: 11px; pointer-events: none; box-shadow: 0 4px 18px #05101d63; }
+@media (max-width: 1100px), (pointer: coarse) {
+  #flightMap { bottom: max(120px,calc(env(safe-area-inset-bottom) + 108px)); width: clamp(85px,15vw,124px); }
+}
+@media (max-height: 550px) {
+  #flightMap { z-index: 1; width: 84px; }
+}
