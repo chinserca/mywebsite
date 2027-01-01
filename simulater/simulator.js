@@ -9,7 +9,7 @@ import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=drag-source';
-import {setupSound} from './sound.js?v=flight-alerts';
+import {setupSound} from './sound.js?v=spoken-alerts';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {animatePlane,buildPlane,flyPlane,followPlaneSurface,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js?v=roof-contact';
 import {applyWeatherCommand,createFlightWeather} from './flight-weather.js';

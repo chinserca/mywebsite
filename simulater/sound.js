@@ -8,6 +8,13 @@ const droneAudio = {
 };
 const fallbackDrone = {hover: 218, load: 120, edge: .29};
 const rotorOffsets = [-.032, -.011, .014, .031];
+const alertWords={
+  terrain:'Pull up',
+  stall:'Stall',
+  gear:'Landing gear up',
+  emergency:'Battery critical. Emergency landing',
+  battery:'Low battery'
+};
 const alertPatterns={
   terrain:[[680,0,.12],[950,.15,.13],[1140,.32,.19]],
   stall:[[920,0,.17],[920,.24,.17]],
@@ -24,14 +31,22 @@ export function setupSound(button){
   let enabled=false, explicitlyMuted=false, startupSelection=0;
   const startupTones=new Set();
   const alertTones=new Set();
+  let activeSpeech;
   function stopAlert(){
+    stopSpeech('alert');
     for(const tone of alertTones)tone.stop();
     alertTones.clear();
   }
 
   function alert(type){
-    if(!enabled||document.hidden||!Object.hasOwn(alertPatterns,type))return;
+    if(!enabled||document.hidden||!Object.hasOwn(alertWords,type))return;
+    if(activeSpeech?.channel==='landing')return;
     stopAlert();
+    const fallback=()=>playAlertTones(type);
+    if(!speak(alertWords[type],'alert',fallback))fallback();
+  }
+
+  function playAlertTones(type){
     const time=context.currentTime+.015;
     for(const [frequency,offset,duration] of alertPatterns[type]){
       const tone=context.createOscillator();
@@ -53,26 +68,44 @@ export function setupSound(button){
       tone.stop(end+.005);
     }
   }
-  let landingSpeech;
-
-  function stopLanding(){
-    if(!landingSpeech)return;
-    landingSpeech=null;
+  function stopSpeech(channel){
+    if(!activeSpeech||(channel&&activeSpeech.channel!==channel))return;
+    activeSpeech=null;
     globalThis.speechSynthesis.cancel();
   }
 
-  function landing(){
-    if(!enabled||document.hidden||!globalThis.speechSynthesis||
-      typeof SpeechSynthesisUtterance!=='function')return;
-    stopLanding();
-    const callout=new SpeechSynthesisUtterance('Landing');
+  function speak(text,channel,onError){
+    if(!globalThis.speechSynthesis||typeof SpeechSynthesisUtterance!=='function')return false;
+    stopSpeech();
+    const callout=new SpeechSynthesisUtterance(text);
     callout.lang='en-US';
     callout.rate=.95;
-    callout.onend=callout.onerror=()=>{
-      if(landingSpeech===callout)landingSpeech=null;
+    callout.onend=()=>{
+      if(activeSpeech?.callout===callout)activeSpeech=null;
     };
-    landingSpeech=callout;
-    globalThis.speechSynthesis.speak(callout);
+    callout.onerror=()=>{
+      if(activeSpeech?.callout!==callout)return;
+      activeSpeech=null;
+      if(enabled&&!document.hidden)onError?.();
+    };
+    activeSpeech={channel,callout};
+    try{
+      globalThis.speechSynthesis.speak(callout);
+      return true;
+    }catch{
+      activeSpeech=null;
+      return false;
+    }
+  }
+
+  function stopLanding(){
+    stopSpeech('landing');
+  }
+
+  function landing(){
+    if(!enabled||document.hidden)return;
+    stopAlert();
+    speak('Landing','landing');
   }
 
   function stopStartup(){

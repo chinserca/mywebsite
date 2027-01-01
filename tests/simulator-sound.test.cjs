@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 
-test('the landing callout follows the sound setting and stops when muted',async()=>{
+function mockSound(){
   const spoken=[];
   let canceled=0;
   const speechSynthesis={speak(utterance){spoken.push(utterance.text);},cancel(){canceled++;}};
@@ -30,14 +30,38 @@ test('the landing callout follows the sound setting and stops when muted',async(
     fetch:async()=>({ok:false}),document:{hidden:false,addEventListener(){}}
   });
   const button={setAttribute(){}};
-  const sound=setupSound(button);
+  return {button,sound:setupSound(button),spoken,get canceled(){return canceled;}};
+}
+
+test('the landing callout follows the sound setting and stops when muted',async()=>{
+  const audio=mockSound();
+  const {button,sound,spoken}=audio;
   sound.landing();
   assert.deepEqual(spoken,[]);
   await button.onclick();
   sound.landing();
   assert.deepEqual(spoken,['Landing']);
   await button.onclick();
-  assert.equal(canceled,1);
+  assert.equal(audio.canceled,1);
   sound.landing();
   assert.deepEqual(spoken,['Landing']);
+});
+
+test('flight alerts speak the problem in English and yield to the touchdown callout',async()=>{
+  const audio=mockSound();
+  const {button,sound,spoken}=audio;
+  sound.alert('stall');
+  assert.deepEqual(spoken,[]);
+  await button.onclick();
+  sound.alert('stall');
+  sound.alert('terrain');
+  sound.alert('battery');
+  sound.alert('gear');
+  sound.alert('emergency');
+  assert.deepEqual(spoken,['Stall','Pull up','Low battery','Landing gear up','Battery critical. Emergency landing']);
+  sound.landing();
+  const canceled=audio.canceled;
+  sound.stopAlert();
+  assert.equal(audio.canceled,canceled);
+  assert.equal(spoken.at(-1),'Landing');
 });
