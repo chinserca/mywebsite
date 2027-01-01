@@ -1,3 +1,4 @@
+import {createFlightMap} from './flight-map.js';
 import * as THREE from 'three';
 import {startPcBuild} from './pc-build.js?v=pc-upgrades';
 import {createCityTraffic} from './city-traffic.js';
