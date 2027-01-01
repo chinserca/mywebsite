@@ -8,6 +8,7 @@ import {createMissionScene} from './mission-scene.js?v=cargo-fall';
 import {blocksMotion, cameraClearance, crossesDoor, entranceWalls, obstacleTop} from './city-collision.js?v=camera-clearance';
 import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
+import {destinationAltitude,guideDestinationFlight,planDestinationFlight} from './destination-flight.js';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=drag-source';
 import {setupSound} from './sound.js?v=spoken-alerts';
@@ -497,31 +498,22 @@ function leaveLobby(){
   model.position.copy(position);
   placeCamera(0);
 }
-function mapDestination(point){
-  let y=7;
-  for(const obstacle of obstacles){
-    const dx=Math.abs(point.x-obstacle.x),dz=Math.abs(point.z-obstacle.z);
-    const close=obstacle.radius?Math.hypot(dx,dz)<=obstacle.radius+1.4
-      :dx<=obstacle.width+1.4&&dz<=obstacle.depth+1.4;
-    if(close)y=Math.max(y,obstacle.height+3.5);
-  }
-  return {...point,y};
-}
-
 function mapFlightUnavailable(point){
   if(vehicle?.kind!=='drone')return 'Choose a drone to fly to this location.';
   if(indoors)return 'Fly out of the lobby before using Fly.';
   if(!health||collisionFall||emergencyLanding)return 'Fly is unavailable until your drone is ready.';
-  if(mapDestination(point).y>48)return 'This location is above the drone’s flight ceiling. Select a lower spot.';
+  if(destinationAltitude(point,obstacles)>48)return 'This location is above the drone’s flight ceiling. Select a lower spot.';
   return '';
 }
 
 function flyToMapPoint(point){
   const unavailable=mapFlightUnavailable(point);
   if(unavailable)return unavailable;
-  const destination=mapDestination(point);
-  beginFollowing({name:'map destination',pose:()=>({...destination}),arrive:true});
-  el('followStatus').textContent='Flying to the selected spot · move manually to cancel';
+  const destination={...point,y:destinationAltitude(point,obstacles)};
+  const flight=planDestinationFlight(position,destination,obstacles,cityLimit);
+  if(!flight)return 'No clear route from here. Move into open air or choose another spot.';
+  beginFollowing({name:'map destination',pose:()=>destination,destinationFlight:flight});
+  el('followStatus').textContent='Climbing to cruise altitude · move manually to cancel';
   return '';
 }
 
@@ -1287,11 +1279,18 @@ function tick(now){
       if(followTarget&&dt>0){
         const target=followTarget.pose();
         if(!target)stopFollowing('Follow target left the map.');
-        else if(followTarget.arrive&&position.distanceTo(target)<1.35&&velocity.length()<2.7){
-          stopFollowing('Destination reached · hovering.');
-          hovering=true;
-          velocity.set(0,0,0);
-          el('hover').setAttribute('aria-pressed','true');
+        else if(followTarget.destinationFlight){
+          const guidance=guideDestinationFlight(followTarget.destinationFlight,position,velocity,vehicle.speed,vehicle.climb,now);
+          if(guidance.arrived||guidance.blocked){
+            stopFollowing(guidance.arrived?'Destination reached · hovering.':'Route blocked · hovering. Select a different spot or fly manually.');
+            hovering=true;
+            velocity.set(0,0,0);
+            el('hover').setAttribute('aria-pressed','true');
+          }else{
+            wish.set(guidance.x,guidance.y,guidance.z);
+            const status=guidance.phase+' · move manually to cancel';
+            if(el('followStatus').textContent!==status)el('followStatus').textContent=status;
+          }
         }else{
           if(target.yaw!==undefined){
             target.x+=Math.sin(target.yaw)*8;
@@ -1315,11 +1314,11 @@ function tick(now){
             wish.set(next.x-position.x,0,next.z-position.z).multiplyScalar(1/dt).clampLength(0,vehicle.speed);
             wish.y=THREE.MathUtils.clamp((next.y-position.y)/dt,-vehicle.climb,vehicle.climb);
           }else if(!followTarget.throughDoor)wish.set(0,0,0);
-          if(wish.lengthSq()>.25&&Math.hypot(wish.x,wish.z)>.3){
-            const turn=Math.atan2(-wish.x,-wish.z)-yaw;
-            yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*4);
-            stabilizedHeading=yaw;
-          }
+        }
+        if(wish.lengthSq()>.25&&Math.hypot(wish.x,wish.z)>.3){
+          const turn=Math.atan2(-wish.x,-wish.z)-yaw;
+          yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*4);
+          stabilizedHeading=yaw;
         }
       }
       velocity.lerp(wish,easing);
@@ -1494,7 +1493,7 @@ function tick(now){
   updateRcLights(vehicle?.kind==='plane'?planeFlight:null,position,weather.night*.83+weather.storm*.17);
   updatePeers(dt);
   if(vehicle)updateMinimap(now,networkPosition(),yaw,peers.values(),gates.visible?marker.position:null,
-    followTarget?.arrive?followTarget.pose():null);
+    followTarget?.destinationFlight?followTarget.pose():null);
   renderer.render(indoors?lobby.scene:scene,camera);
   requestAnimationFrame(tick);
 }
