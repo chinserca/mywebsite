@@ -101,6 +101,15 @@
  </div>
  <p role="status"></p>
  <details>
+   <summary>Fixed-wing controller buttons</summary>
+   <p>Gamepads use RB / R1 for flaps, Y / Triangle for gear, and B / Circle for lights. To use a radio switch or change a button, put it in the off position, choose an action below, then move the switch or press the button.</p>
+   <div class="buttons">
+     <button type="button" data-plane-binding="flaps">Assign flaps</button>
+     <button type="button" data-plane-binding="gear">Assign gear</button>
+     <button type="button" data-plane-binding="lights">Assign lights</button>
+   </div>
+ </details>
+ <details>
    <summary>DJI compatibility</summary>
    <p>The Avata 2 uses the two-stick DJI FPV Remote Controller 3 with Goggles 3 or N3. RC Motion 3 and DJI Goggles 3 do not support flight simulators. Use the on-screen FPV view.</p>
    <p>Mini 4K USB support is experimental and requires a compatible RC-N1 serial port. You can also fly with a USB transmitter such as FlySky.</p>
@@ -170,6 +179,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=ready" defer></script>
-<script type="module" src="simulator.js?v=flight-weather"></script>
+<script type="module" src="simulator.js?v=plane-controls"></script>
 </body>
 </html>

@@ -13,12 +13,13 @@ import {setupSound} from './sound.js?v=weather';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {animatePlane,buildPlane,flyPlane,followPlaneSurface,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js?v=roof-contact';
 import {applyWeatherCommand,createFlightWeather} from './flight-weather.js';
+import {createRcLights} from './rc-lights.js';
 import {createRcPayloads} from './rc-payloads.js';
 import {createFlightSky,lawnTexture} from './flight-scenery.js?v=weather';
-import {createControllerReader,noController} from './gamepad.js?v=dji';
+import {createControllerReader,noController} from './gamepad.js?v=plane-controls';
 import {createDjiInput} from './dji-controller.js?v=mini';
 import {createMiniInput} from './dji-mini-input.js?v=rc-n1c';
-import {setupController} from './controller-setup.js?v=rc-n1c';
+import {setupController} from './controller-setup.js?v=plane-controls';
 import {addCityDetails,cityWindowTexture} from './city-details.js';
 import {backyard,createBackyard,inBackyard,inBackyardScenery} from './backyard.js?v=woods';
 import {isNewerSnapshot,receiveSnapshot,sampleMotion} from './peer-motion.js?v=rc-flight';
@@ -73,6 +74,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xa9d7f1);
 scene.fog = new THREE.FogExp2(0xb8c8cf,.0019);
 const updateSky=createFlightSky(scene);
+const updateRcLights=createRcLights(scene);
 let environment={time:'Day',weather:'Clear'};
 const updateWeather=createFlightWeather(scene,matchMedia('(prefers-reduced-motion: reduce)').matches,()=>sound.thunder());
 const daytimeFog=new THREE.Color(0xb8c8cf);
@@ -934,16 +936,21 @@ function showPlaneSystems(){
   el('dropBomb').disabled=bombs===0;
   el('dropMissile').disabled=missiles===0;
 }
-function usePlaneSystem(action){
+function usePlaneSystem(action,requested){
   if(vehicle?.kind!=='plane'||!health)return;
   if(action==='gear'){
-    if(planeFlight.grounded&&planeFlight.gearDown){
-      el('raceStatus').textContent='Take off before retracting the landing gear.';
+    const down=requested??!planeFlight.gearDown;
+    if(down===planeFlight.gearDown)return;
+    if(planeFlight.grounded&&!down){
+      if(requested===undefined)el('raceStatus').textContent='Take off before retracting the landing gear.';
       return;
     }
-    planeFlight.gearDown=!planeFlight.gearDown;
-  }else if(action==='lights')planeFlight.lights=!planeFlight.lights;
-  else{
+    planeFlight.gearDown=down;
+  }else if(action==='lights'){
+    const on=requested??!planeFlight.lights;
+    if(on===planeFlight.lights)return;
+    planeFlight.lights=on;
+  }else{
     const stores=action==='bomb'?'bombs':'missiles';
     if(!planeFlight[stores])return;
     if(planeFlight.grounded){
@@ -1017,10 +1024,27 @@ function savedCalibration(id){
   }
   return calibrations.get(id);
 }
+const planeBindings=new Map();
+function savedPlaneBindings(id){
+  if(!planeBindings.has(id)){
+    const profile={};
+    try{
+      const stored=JSON.parse(localStorage.getItem('ac-plane-switches:'+id));
+      for(const action of ['flaps','gear','lights']){
+        const binding=stored?.[action];
+        if(Number.isInteger(binding?.index)&&binding.index>=0&&
+          (binding.type==='button'||binding.type==='axis'&&[1,-1].includes(binding.sign)&&
+            Number.isFinite(binding.threshold)&&Math.abs(binding.threshold)<=1))profile[action]=binding;
+      }
+    }catch{}
+    planeBindings.set(id,profile);
+  }
+  return planeBindings.get(id);
+}
 const readController=createControllerReader(()=>{
   const direct=djiMini.sample()??dji.sample();
   return direct?[direct]:navigator.getGamepads?.();
-},savedCalibration);
+},savedCalibration,savedPlaneBindings);
 const controllerDialog=el('controllerSetup');
 let returnToNeutral=false;
 const updateControllerSetup=setupController(controllerDialog,dji,djiMini,(id,profile)=>{
@@ -1029,12 +1053,16 @@ const updateControllerSetup=setupController(controllerDialog,dji,djiMini,(id,pro
 },()=>{
   keys.clear();
   returnToNeutral=true;
+},(id,action,binding)=>{
+  const profile=savedPlaneBindings(id);
+  profile[action]=binding;
+  try{localStorage.setItem('ac-plane-switches:'+id,JSON.stringify(profile));}catch{}
 });
 const controllerLabels=document.querySelectorAll('[data-controller]');
 let controllerStatus;
 const controllerHelp={
   drone:'Left stick climb and turn · right stick move · A / Cross hover · X / Square camera',
-  plane:'Left stick throttle and rudder · right stick pitch and roll · RB / R1 flaps · X / Square camera',
+  plane:'Left stick throttle and rudder · right stick pitch and roll · RB / R1 flaps · Y / Triangle gear · B / Circle lights · X / Square camera',
   car:'Left stick steer · triggers drive or reverse · A / Cross brake · X / Square camera'
 };
 const mixed=(analog,positive,negative)=>THREE.MathUtils.clamp(analog+direction(positive,negative),-1,1);
@@ -1047,9 +1075,11 @@ function controllerInput(){
   const help=vehicle?.thrusters
     ? 'Left stick steer · triggers drive or reverse · A / Cross lift · RB / R1 boost · X / Square camera'
     : controllerHelp[kind];
+  const customPlaneControls=kind==='plane'&&device&&Object.keys(savedPlaneBindings(device.id)).length;
   const status=requiresCalibration?'DJI controller detected · Open Controller setup to calibrate'
+    : customPlaneControls?'Controller connected · Custom fixed-wing bindings active'
     : device?.standard?'Controller connected'+(help?' · '+help:'')
-    : device?'Controller connected · Sticks active · Use keyboard or touch for buttons'
+    : device?'Controller connected · Assign spare switches in Controller setup'
     : 'Connect a controller and move a stick or press a button';
   if(status!==controllerStatus){
     controllerStatus=status;
@@ -1221,6 +1251,8 @@ function tick(now){
       planeInput.pitch=mixed(gamepad.pitch,'arrowdown','arrowup');
       planeInput.roll=mixed(gamepad.roll,'arrowright','arrowleft');
       planeInput.rudder=mixed(gamepad.rudder,'d','a');
+      if(gamepad.gearChange!==null)usePlaneSystem('gear',typeof gamepad.gearChange==='boolean'?gamepad.gearChange:undefined);
+      if(gamepad.lightChange!==null)usePlaneSystem('lights',typeof gamepad.lightChange==='boolean'?gamepad.lightChange:undefined);
       planeInput.flaps=gamepad.flaps||keys.has('f');
       flyPlane(planeFlight,vehicle,planeInput,velocity,wind,dt,!!health);
       landed=planeFlight.grounded;
@@ -1368,6 +1400,7 @@ function tick(now){
     if(vehicle)mission?.update(now,dt,position,yaw,{hovering,grounded:landed,flyable:!!health&&!collisionFall});
   }
   updateSky(camera,yardLighting,weather);
+  updateRcLights(vehicle?.kind==='plane'?planeFlight:null,position,weather.night*.83+weather.storm*.17);
   updatePeers(dt);
   renderer.render(indoors?lobby.scene:scene,camera);
   requestAnimationFrame(tick);

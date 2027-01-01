@@ -85,3 +85,32 @@ test('calibration maps reversed and reordered radio sticks with an extra dial',a
   assert(Math.abs(result.controls.vertical-.40476)<.001);
   assert(!result.controls.action);
 });
+
+test('standard plane controls hold flaps and toggle gear and lights once per press',async()=>{
+  const {createControllerReader}=await readerModule;
+  const device=pad();
+  const read=createControllerReader(()=>[device]);
+  read();
+  for(const index of [1,3,5])device.buttons[index].value=1;
+  const first=read().controls;
+  assert.deepEqual([first.flaps,first.gearChange,first.lightChange],[true,'toggle','toggle']);
+  const held=read().controls;
+  assert.deepEqual([held.flaps,held.gearChange,held.lightChange],[true,null,null]);
+  device.buttons[5].value=0;
+  assert.equal(read().controls.flaps,false);
+});
+
+test('radio binding ignores the sticks and follows both positions of a spare switch',async()=>{
+  const {capturePlaneBinding,createControllerReader}=await readerModule;
+  const device={...pad(),mapping:'',axes:[0,0,0,0,-1]};
+  const before={axes:[...device.axes],buttons:[]};
+  device.axes[2]=1;
+  assert.equal(capturePlaneBinding(before,{axes:device.axes,buttons:[]},[0,1,2,3],[]),null);
+  device.axes[4]=1;
+  const gear=capturePlaneBinding(before,{axes:device.axes,buttons:[]},[0,1,2,3],[]);
+  assert.deepEqual({type:gear.type,index:gear.index,threshold:gear.threshold},{type:'axis',index:4,threshold:0});
+  const read=createControllerReader(()=>[device],()=>null,()=>({gear}));
+  assert.equal(read().controls.gearChange,true);
+  device.axes[4]=-1;
+  assert.equal(read().controls.gearChange,false);
+});
