@@ -9,10 +9,11 @@ import {createLobby,lobbyBounds} from './lobby.js';
 import {routeFollow} from './follow-route.js';
 import {hasTreeClearance} from './tree-placement.js';
 import {setupWorkshop} from './workshop.js?v=drag-source';
-import {setupSound} from './sound.js?v=weather';
+import {setupSound} from './sound.js?v=flight-alerts';
 import {buildDrone} from './drone-model.js?v=city-refresh';
 import {animatePlane,buildPlane,flyPlane,followPlaneSurface,groundPlane,newPlaneFlight,rcCeiling,rcClearance,rcPlanes,runway} from './rc-flight.js?v=roof-contact';
 import {applyWeatherCommand,createFlightWeather} from './flight-weather.js';
+import {createFlightAlertMonitor,flightAlert} from './flight-alerts.js';
 import {createRcLights} from './rc-lights.js';
 import {createRcPayloads} from './rc-payloads.js';
 import {createFlightSky,lawnTexture} from './flight-scenery.js?v=weather';
@@ -36,6 +37,11 @@ function startFlight(){
 const el = id => document.getElementById(id);
 const missionMode=new URLSearchParams(location.search).get('mode')==='mission';
 const sound=setupSound(el('sound'));
+const updateFlightAlert=createFlightAlertMonitor(text=>{
+  const banner=el('flightAlert');
+  banner.textContent=text;
+  banner.hidden=!text;
+},type=>sound.alert(type),()=>sound.stopAlert());
 const vehicleSlots = [
   {name:'Tesla Roadster', kind:'car', paint:0xef4b46, health:160, thrusters:true, speed:35, response:3, description:'Electric sports car · fast on the road'},
   {name:'DJI Avata 2', kind:'drone', batterySeconds:240, paint:0x39485e, health:120, fpv:true, bladeGuards:true, speed:26, climb:13, response:4.5, description:'FPV drone · quick and agile'},
@@ -742,6 +748,7 @@ function clearCourse(){
 }
 function resetVehicle({course=false}={}){
   sound.stopLanding();
+  updateFlightAlert('',performance.now());
   rcPayloads.clear();
   leaveLobby();
   stopFollowing();
@@ -869,6 +876,7 @@ el('garage').onclick=()=>{
   mission?.hideMarkers();
   chat.hide();
   vehicle=null;
+  updateFlightAlert('',performance.now());
   fpvInfo.hidden=true;
   el('picker').hidden=false;
   el('garage').hidden=el('hud').hidden=el('touch').hidden=true;
@@ -1348,6 +1356,15 @@ function tick(now){
       animatePlane(model.userData.plane,planeFlight,dt,now);
     }else model.rotation.y=yaw;
     model.visible=!firstPerson;
+    const terrainY=plane&&!landed&&health&&velocity.y<-.7
+      ? Math.max(
+        surfaceBelow(position.x,position.z,position.y,clearance),
+        surfaceBelow(position.x+velocity.x*.8,position.z+velocity.z*.8,position.y,clearance)
+      ):clearance;
+    updateFlightAlert(flightAlert({
+      kind:vehicle.kind,health,landed,plane:planeFlight,battery,emergencyLanding,collisionFall,
+      height:Math.max(0,position.y-terrainY),verticalSpeed:velocity.y
+    }),now);
     const groundSpeed=Math.hypot(velocity.x,velocity.z);
     const rotorSteer=drone&&!hovering?turn:0;
     sound.update(vehicle,groundSpeed,velocity.y,wind.length(),plane?planeFlight.throttle:Math.abs(drone?droneForward:throttle),Number(!!lift)+Number(!!boost),health>0&&(!drone||!landed&&!collisionFall),firstPerson,rotorSteer);

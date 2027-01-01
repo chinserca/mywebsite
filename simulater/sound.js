@@ -8,6 +8,13 @@ const droneAudio = {
 };
 const fallbackDrone = {hover: 218, load: 120, edge: .29};
 const rotorOffsets = [-.032, -.011, .014, .031];
+const alertPatterns={
+  terrain:[[680,0,.12],[950,.15,.13],[1140,.32,.19]],
+  stall:[[920,0,.17],[920,.24,.17]],
+  gear:[[590,0,.13],[430,.20,.20]],
+  emergency:[[880,0,.13],[700,.18,.13],[520,.36,.24]],
+  battery:[[740,0,.12],[500,.19,.16]]
+};
 
 export function setupSound(button){
   let context, master, motor, harmonics, motorGain, air, airGain, noise;
@@ -16,6 +23,36 @@ export function setupSound(button){
   const rotors=[];
   let enabled=false, explicitlyMuted=false, startupSelection=0;
   const startupTones=new Set();
+  const alertTones=new Set();
+  function stopAlert(){
+    for(const tone of alertTones)tone.stop();
+    alertTones.clear();
+  }
+
+  function alert(type){
+    if(!enabled||document.hidden||!Object.hasOwn(alertPatterns,type))return;
+    stopAlert();
+    const time=context.currentTime+.015;
+    for(const [frequency,offset,duration] of alertPatterns[type]){
+      const tone=context.createOscillator();
+      tone.type='triangle';
+      const envelope=context.createGain();
+      const start=time+offset,end=start+duration;
+      tone.frequency.setValueAtTime(frequency,start);
+      envelope.gain.setValueAtTime(.001,start);
+      envelope.gain.exponentialRampToValueAtTime(.24,start+.019);
+      envelope.gain.exponentialRampToValueAtTime(.001,end);
+      tone.connect(envelope).connect(master);
+      alertTones.add(tone);
+      tone.onended=()=>{
+        alertTones.delete(tone);
+        tone.disconnect();
+        envelope.disconnect();
+      };
+      tone.start(start);
+      tone.stop(end+.005);
+    }
+  }
   let landingSpeech;
 
   function stopLanding(){
@@ -141,18 +178,18 @@ export function setupSound(button){
     }
     enabled=!enabled;
     explicitlyMuted=!enabled;
-    if(explicitlyMuted){stopStartup();stopLanding();}
+    if(explicitlyMuted){stopStartup();stopLanding();stopAlert();}
     button.setAttribute('aria-pressed',String(enabled));
     button.textContent=enabled?'Sound: On':'Sound: Off';
     updateVolume();
   };
   document.addEventListener('visibilitychange',()=>{
-    if(document.hidden){stopStartup();stopLanding();}
+    if(document.hidden){stopStartup();stopLanding();stopAlert();}
     updateVolume();
   });
 
   return {
-    stopStartup,landing,stopLanding,
+    stopStartup,landing,stopLanding,alert,stopAlert,
     async startup(name){
       stopStartup();
       stopLanding();

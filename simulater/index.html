@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Simulator</title>
-<link rel="stylesheet" href="style.css?v=dji-city">
+<link rel="stylesheet" href="style.css?v=flight-alerts">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -33,6 +33,7 @@
  <p id="telemetry"></p><p id="wind"></p><p id="online">Connecting…</p>
  <label for="health">Health <progress id="health"></progress> <span id="healthValue"></span></label>
  <p id="batteryMeter" hidden><label for="battery">Battery <progress id="battery" max="100" value="100"></progress> <span id="batteryValue">100%</span></label></p>
+ <p id="flightAlert" role="status" hidden></p>
  <p id="flightPower" hidden></p>
  <div class="buttons" id="fixedWingSystems" aria-label="Fixed-wing controls" hidden>
   <button id="gearSwitch" type="button" aria-pressed="true">Gear down · G</button>
@@ -179,6 +180,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=ready" defer></script>
-<script type="module" src="simulator.js?v=plane-controls"></script>
+<script type="module" src="simulator.js?v=flight-alerts"></script>
 </body>
 </html>
