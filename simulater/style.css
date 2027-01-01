@@ -112,10 +112,29 @@ h1 { margin: 0; }
 
 #flightAlert { color: #ffd16f; font-weight: 700; }
 
-#flightMap { position: fixed; z-index: 2; left: max(12px,env(safe-area-inset-left)); bottom: max(12px,env(safe-area-inset-bottom)); width: clamp(97px,14vw,155px); height: auto; border: 1px solid #698597; border-radius: 11px; pointer-events: none; box-shadow: 0 4px 18px #05101d63; }
+#openFlightMap { position: fixed; z-index: 2; left: max(12px,env(safe-area-inset-left)); bottom: max(12px,env(safe-area-inset-bottom)); width: clamp(97px,14vw,155px); height: auto; padding: 0; border: 1px solid #698597; border-radius: 11px; overflow: hidden; box-shadow: 0 4px 18px #05101d63; }
 @media (max-width: 1100px), (pointer: coarse) {
-  #flightMap { bottom: max(120px,calc(env(safe-area-inset-bottom) + 108px)); width: clamp(85px,15vw,124px); }
+  #openFlightMap { bottom: max(120px,calc(env(safe-area-inset-bottom) + 108px)); width: clamp(85px,15vw,124px); }
 }
 @media (max-height: 550px) {
-  #flightMap { z-index: 1; width: 84px; }
+  #openFlightMap { z-index: 1; width: 84px; }
+}
+
+#flightMap { display:block; width:100%; height:auto; }
+#flightMapDialog { width:min(880px,calc(100% - 24px)); max-height:calc(100dvh - 24px); background:#12283a; color:#f2f7ff; border:1px solid #698597; border-radius:14px; padding:16px; }
+#flightMapDialog::backdrop { background:#06111bba; }
+.flight-map-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:12px; }
+.flight-map-header h2 { margin:0; }
+.flight-map-layout { display:grid; grid-template-columns:minmax(165px,1fr) minmax(0,1.7fr); align-items:start; gap:14px; }
+.flight-map-preview { min-width:0; padding:10px; border-radius:9px; background:#0c1b28; }
+.flight-map-preview canvas { display:block; width:100%; height:auto; border-radius:5px; }
+.flight-map-preview p { font-size:.9rem; }
+#expandedFlightMap { display:block; width:min(100%,65dvh); height:auto; aspect-ratio:1; margin:auto; border:1px solid #567789; border-radius:8px; touch-action:none; cursor:crosshair; }
+.flight-map-tools { justify-content:center; margin-top:8px; }
+#flyToMapPoint:disabled { opacity:.6; cursor:default; }
+@media (max-width:600px) {
+  .flight-map-layout { grid-template-columns:1fr; }
+  .flight-map-preview { order:1; }
+  .flight-map-preview canvas { width:min(100%,230px); }
+  #expandedFlightMap { width:min(100%,44dvh); }
 }

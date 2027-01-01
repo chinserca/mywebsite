@@ -1,4 +1,4 @@
-import {createFlightMap} from './flight-map.js';
+import {createFlightMap} from './flight-map.js?v=expanded';
 import * as THREE from 'three';
 import {startPcBuild} from './pc-build.js?v=pc-upgrades';
 import {createCityTraffic} from './city-traffic.js';
@@ -88,6 +88,9 @@ const daytimeFog=new THREE.Color(0xb8c8cf);
 const rainFog=new THREE.Color(0x73828f);
 const nightFog=new THREE.Color(0x28354c);
 const camera = new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.08,650);
+const previewCamera=new THREE.PerspectiveCamera(53,1,.1,580);
+const previewOffset=new THREE.Vector3(25,30,35);
+let currentWeather={night:0,wet:0,storm:0,flash:0};
 let renderer;
 try {
   renderer = new THREE.WebGLRenderer({antialias:true});
@@ -435,11 +438,15 @@ for(const [x,z] of junctions){
   }
 }
 addCityDetails(scene,avenueXs,streetZs,streetscapeBlocks,junctions);
-const minimap=el('flightMap');
-const updateMinimap=createFlightMap(minimap,{
+const minimap=el('openFlightMap');
+const flightMapDialog=el('flightMapDialog');
+const updateMinimap=createFlightMap(el('flightMap'),{
   limit:cityLimit,avenues:avenueXs,streets:streetZs,roofs,
   parks:missionMode?[]:parks,runway:missionMode?null:runway,backyard:missionMode?null:backyard,
   pads:missionMode?missionPads:[[-26,10]]
+},{
+  open:()=>{keys.clear();setPicking(false);returnToNeutral=true;},
+  preview:previewMapPoint,unavailable:mapFlightUnavailable,fly:flyToMapPoint
 });
 const updateTraffic=createCityTraffic(scene,box);
 const routes = {
@@ -490,6 +497,58 @@ function leaveLobby(){
   model.position.copy(position);
   placeCamera(0);
 }
+function mapDestination(point){
+  let y=7;
+  for(const obstacle of obstacles){
+    const dx=Math.abs(point.x-obstacle.x),dz=Math.abs(point.z-obstacle.z);
+    const close=obstacle.radius?Math.hypot(dx,dz)<=obstacle.radius+1.4
+      :dx<=obstacle.width+1.4&&dz<=obstacle.depth+1.4;
+    if(close)y=Math.max(y,obstacle.height+3.5);
+  }
+  return {...point,y};
+}
+
+function mapFlightUnavailable(point){
+  if(vehicle?.kind!=='drone')return 'Choose a drone to fly to this location.';
+  if(indoors)return 'Fly out of the lobby before using Fly.';
+  if(!health||collisionFall||emergencyLanding)return 'Fly is unavailable until your drone is ready.';
+  if(mapDestination(point).y>48)return 'This location is above the drone’s flight ceiling. Select a lower spot.';
+  return '';
+}
+
+function flyToMapPoint(point){
+  const unavailable=mapFlightUnavailable(point);
+  if(unavailable)return unavailable;
+  const destination=mapDestination(point);
+  beginFollowing({name:'map destination',pose:()=>({...destination}),arrive:true});
+  el('followStatus').textContent='Flying to the selected spot · move manually to cancel';
+  return '';
+}
+
+function previewMapPoint(point,target){
+  const y=roofSurface(point.x,point.z,Infinity,0);
+  previewCamera.aspect=camera.aspect;
+  previewCamera.updateProjectionMatrix();
+  previewCamera.position.set(point.x,y,point.z).add(previewOffset);
+  previewCamera.lookAt(point.x,y,point.z);
+  const positionBefore=sun.position.clone();
+  const targetBefore=sun.target.position.clone();
+  sun.position.sub(targetBefore).add(new THREE.Vector3(point.x,y,point.z));
+  sun.target.position.set(point.x,y,point.z);
+  const localDusk=!missionMode&&inBackyard(point.x,point.z)?1:0;
+  updateSky(previewCamera,localDusk,currentWeather);
+  renderer.render(scene,previewCamera);
+  const source=renderer.domElement;
+  const aspect=target.width/target.height;
+  const w=Math.min(source.width,source.height*aspect);
+  const h=Math.min(source.height,source.width/aspect);
+  target.getContext('2d').drawImage(source,(source.width-w)/2,(source.height-h)/2,w,h,0,0,target.width,target.height);
+  sun.position.copy(positionBefore);
+  sun.target.position.copy(targetBefore);
+  updateSky(camera,yardLighting,currentWeather);
+  renderer.render(indoors?lobby.scene:scene,camera);
+}
+
 function networkPosition(){
   return indoors?{x:indoors.x,y:2,z:indoors.z+indoors.depth+2}:position;
 }
@@ -985,7 +1044,7 @@ el('hud').addEventListener('click',event=>{
   if(event.detail>0&&event.target instanceof HTMLButtonElement)event.target.blur();
 });
 addEventListener('keydown',event=>{
-  if(!vehicle||el('chatPanel').contains(event.target)||el('missionTeams').open||el('controllerSetup').open||event.ctrlKey||event.metaKey||event.altKey)return;
+  if(!vehicle||el('chatPanel').contains(event.target)||el('missionTeams').open||el('controllerSetup').open||flightMapDialog.open||event.ctrlKey||event.metaKey||event.altKey)return;
   const key=event.key.toLowerCase();
   if(key===' '&&event.target instanceof HTMLElement&&event.target.closest('button,a'))return;
   if(key===' '&&vehicle.kind==='drone'){
@@ -1101,7 +1160,7 @@ function controllerInput(){
     for(const label of controllerLabels)label.textContent=status;
   }
   if(!device||requiresCalibration||!vehicle||document.hidden||!document.hasFocus()||
-    controllerDialog.open||el('chatPanel').contains(document.activeElement)||el('missionTeams').open)return noController;
+    controllerDialog.open||flightMapDialog.open||el('chatPanel').contains(document.activeElement)||el('missionTeams').open)return noController;
   if(returnToNeutral){
     const {forward,strafe,yaw,vertical}=device.controls;
     if(forward||strafe||yaw||vertical)return noController;
@@ -1126,7 +1185,9 @@ const telemetry=el('telemetry'),batteryMeter=el('battery'),batteryValue=el('batt
 const lowerBound=new THREE.Vector3(-cityLimit,0,-cityLimit);
 const upperBound=new THREE.Vector3(cityLimit,48,cityLimit);
 function surfaceBelow(x,z,maxY,clearance){
-  if(indoors)return clearance;
+  return indoors?clearance:roofSurface(x,z,maxY,clearance);
+}
+function roofSurface(x,z,maxY,clearance){
   let surface=clearance;
   for(const roof of roofs){
     const top=obstacleTop(roof,x)+clearance;
@@ -1226,7 +1287,12 @@ function tick(now){
       if(followTarget&&dt>0){
         const target=followTarget.pose();
         if(!target)stopFollowing('Follow target left the map.');
-        else{
+        else if(followTarget.arrive&&position.distanceTo(target)<1.35&&velocity.length()<2.7){
+          stopFollowing('Destination reached · hovering.');
+          hovering=true;
+          velocity.set(0,0,0);
+          el('hover').setAttribute('aria-pressed','true');
+        }else{
           if(target.yaw!==undefined){
             target.x+=Math.sin(target.yaw)*8;
             target.z+=Math.cos(target.yaw)*8;
@@ -1412,6 +1478,7 @@ function tick(now){
   const yardView=!missionMode&&inBackyard(camera.position.x,camera.position.z);
   yardLighting+=(Number(yardView)-yardLighting)*Math.min(1,dt*3);
   const weather=updateWeather(environment,camera,now,dt,indoors);
+  currentWeather=weather;
   scene.fog.density=.0019+yardLighting*.0048+weather.wet*.003+weather.storm*.002;
   scene.fog.color.copy(daytimeFog).lerp(rainFog,weather.wet).lerp(nightFog,weather.night);
   ambient.intensity=(2.1-yardLighting*.53)*(1-weather.night*.62)*(1-weather.wet*.24)+weather.flash*.34;
@@ -1426,7 +1493,8 @@ function tick(now){
   updateSky(camera,yardLighting,weather);
   updateRcLights(vehicle?.kind==='plane'?planeFlight:null,position,weather.night*.83+weather.storm*.17);
   updatePeers(dt);
-  if(vehicle)updateMinimap(now,networkPosition(),yaw,peers.values(),gates.visible?marker.position:null);
+  if(vehicle)updateMinimap(now,networkPosition(),yaw,peers.values(),gates.visible?marker.position:null,
+    followTarget?.arrive?followTarget.pose():null);
   renderer.render(indoors?lobby.scene:scene,camera);
   requestAnimationFrame(tick);
 }

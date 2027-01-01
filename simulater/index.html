@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Simulator</title>
-<link rel="stylesheet" href="style.css?v=flight-map">
+<link rel="stylesheet" href="style.css?v=world-map">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
 </head>
 <body>
@@ -67,7 +67,9 @@
    </div>
  </section>
 </section>
-<canvas id="flightMap" width="320" height="320" role="img" aria-label="North-up minimap. The gold arrow shows your vehicle and heading." hidden></canvas>
+<button id="openFlightMap" type="button" aria-label="Open flight map" aria-haspopup="dialog" hidden>
+ <canvas id="flightMap" width="320" height="320" aria-hidden="true"></canvas>
+</button>
 <div id="fpvInfo" hidden aria-label="Flight instruments">
  <span class="fpv-reticle" aria-hidden="true"></span>
  <div class="fpv-instruments"><span id="fpvSpeed"></span><span id="fpvAltitude"></span><span id="fpvDistance"></span><span id="fpvPower"></span></div>
@@ -88,6 +90,27 @@
  <p><code>/day</code> <code>/night</code> <code>/rain</code> <code>/thunderstorm</code> <code>/clearweather</code></p>
  <p id="flightEnvironment" role="status">Day · Clear</p>
 </aside>
+<dialog id="flightMapDialog" aria-labelledby="flightMapTitle">
+ <div class="flight-map-header">
+  <h2 id="flightMapTitle">Flight map</h2>
+  <button id="closeFlightMap" type="button">Close</button>
+ </div>
+ <div class="flight-map-layout">
+  <section class="flight-map-preview" aria-label="Selected location">
+   <canvas id="mapPreview" width="400" height="250" role="img" aria-label="3D view of selected location" hidden></canvas>
+   <p id="mapSelectionStatus" role="status">Select a location to see a preview.</p>
+   <button id="flyToMapPoint" type="button" disabled>Fly</button>
+  </section>
+  <div>
+   <canvas id="expandedFlightMap" width="1040" height="1040" tabindex="0" aria-label="Map. Click to select, drag to pan, or use the arrow keys and Enter."></canvas>
+   <div class="buttons flight-map-tools">
+    <button id="mapZoomOut" type="button" aria-label="Zoom out">−</button>
+    <button id="mapZoomIn" type="button" aria-label="Zoom in">+</button>
+    <button id="mapCenter" type="button">Center on me</button>
+   </div>
+  </div>
+ </div>
+</dialog>
 <dialog id="controllerSetup" aria-labelledby="controllerTitle">
  <h2 id="controllerTitle">Controller setup</h2>
  <p>Connect your remote with a USB data cable and keep the aircraft powered off. Use desktop Chrome or Edge for DJI USB.</p>
@@ -181,6 +204,6 @@
  </section>
 </dialog>
 <script src="startup.js?v=ready" defer></script>
-<script type="module" src="simulator.js?v=flight-map-2"></script>
+<script type="module" src="simulator.js?v=world-map"></script>
 </body>
 </html>
